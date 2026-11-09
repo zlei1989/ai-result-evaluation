@@ -67,7 +67,7 @@
 
 到点后的收尾与用户点「终止」同一条路径（`interrupt` → 终结在途 → `dispose`，5 秒交卷窗口），
 并在服务日志与该候选事件流各留一条 `[WARN] 看门狗：…`。**宿主停机回收**：`runTurn` 进出自动登记 /
-注销在册会话，宿主的 SIGTERM / SIGINT 处理器（`apps/web-next/instrumentation.ts` 的 `register()`）收到
+注销在册会话，宿主的 SIGTERM / SIGINT 处理器（`apps/web-next/instrumentation-node.ts` 的停机回收，经入口 `instrumentation.ts` 动态 import 进来）收到
 信号就调 `disposeLiveSessions()`——先一起发停止、再一起等各自释放完，超过停机预算后按原信号退出；
 `SIGKILL` 不可捕获，那一格不可闭合。
 

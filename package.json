@@ -7,6 +7,7 @@
     "preinstall": "node -e \"if(!/pnpm/i.test(process.env.npm_config_user_agent||'')){console.error('[禁止] 本项目仅允许使用 pnpm 安装依赖，请运行: corepack enable && pnpm install');process.exit(1)}\"",
     "dev": "pnpm --filter @aieval/web-next dev",
     "build": "pnpm --filter @aieval/web-next build",
+    "start": "pnpm --filter @aieval/web-next start",
     "lint": "eslint . --cache --cache-location node_modules/.cache/eslint/",
     "format": "eslint . --fix --cache --cache-location node_modules/.cache/eslint/",
     "test": "vitest run --passWithNoTests",

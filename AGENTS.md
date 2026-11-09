@@ -117,6 +117,7 @@ core     → contracts
 |------|------|
 | `pnpm dev` | web-next 开发服务器（http://localhost:3083） |
 | `pnpm build` | 生产构建 |
+| `pnpm start` | 生产服务器（http://localhost:3080，需先 `pnpm build`） |
 | `pnpm lint` | ESLint 全量检查，一个进程覆盖 8 个包 |
 | `pnpm format` | ESLint `--fix`（与 `lint` 同一条根配置） |
 | `pnpm typecheck` | TypeScript 全链类型检查，一个 tsc 进程 |
@@ -192,7 +193,8 @@ core     → contracts
 | 加依赖时 `pnpm install` 报 `ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY` | 新依赖改变了 `hoistPattern: ['*']` 的提升集合 ⇒ pnpm 选择**整体重链** `node_modules`，非 TTY 下先要求确认。放行用 `--config.confirmModulesPurge=false`；那一次是全量重链（分钟级），大二进制包从慢 registry 拉会超时 ⇒ 配 `--fetch-timeout=900000 --fetch-retries=6 --fetch-retry-maxtimeout=300000 --network-concurrency=4` |
 | 改过 `package.json` 之后跑 `pnpm <script>` | pnpm 的依赖自检会**裸跑一次 `pnpm install`**，于是上面那两条会在看起来无关的命令里冒出来（看起来像回归）。口径：那一轮先 `pnpm install --frozen-lockfile` 对齐状态；退路是直接跑 `node_modules/.bin/{tsc,vitest,eslint}` |
 | 根 `eslint .` 的边界规则必须**按目录前缀化** | 否则 core 的禁用名单会落到全部包（web-next 被误伤成「禁止 import react」）；前缀化在 `scopeToDir()`。改完做**双向变异验证**：core 里写 `import 'react'` 要报错、web-next 里同样的 import 不报错 |
-| **`next dev` 在含中文的源码行上 panic ⇒ 服务直接不可用** | Next 16 的代码帧渲染器（`next-code-frame/src/highlight.rs:1011`）按**字节**偏移切它要展示的那一行，切在汉字中间就 panic（Rust 的字符串切片语义），随后那个 worker 线程死掉、日志只留 `[Error: Panic in async function] { code: 'GenericFailure' }`——**真正的诊断被吞掉**，症状是「Ready 之后服务不响应」（主检出与 worktree 上都会，已复现）。它渲染的那一行是本仓 `apps/web-next/instrumentation.ts` 里那条停机 JSDoc ⇒ **那一行的首行刻意写成 ASCII**（同一份说明的中文紧随其后）；别把它改回中文，也别把中文挪到紧邻的上一行。通用风险：**任何**会被 Next 代码帧渲染的含中文行都可能触发它；真撞上时先把那一行临时换 ASCII 看清诊断，再决定怎么改 |
+| **`next dev` 在含中文的源码行上 panic ⇒ 服务直接不可用** | Next 16 的代码帧渲染器（`next-code-frame/src/highlight.rs:1011`）按**字节**偏移切它要展示的那一行，切在汉字中间就 panic（Rust 的字符串切片语义），随后那个 worker 线程死掉、日志只留 `[Error: Panic in async function] { code: 'GenericFailure' }`——**真正的诊断被吞掉**，症状是「Ready 之后服务不响应」（主检出与 worktree 上都会，已复现）。它渲染的那一行是本仓 `apps/web-next/instrumentation-node.ts` 里那条停机 JSDoc ⇒ **那一行的首行刻意写成 ASCII**（同一份说明的中文紧随其后）；别把它改回中文，也别把中文挪到紧邻的上一行。通用风险：**任何**会被 Next 代码帧渲染的含中文行都可能触发它；真撞上时先把那一行临时换 ASCII 看清诊断，再决定怎么改 |
+| **`instrumentation.ts` 里出现 `process.once` / `process.kill` / `process.pid` / `process.removeListener` ⇒ 每次编译刷 Edge 告警** | Next 的边缘编译**静态扫描**入口的整个模块图，`NEXT_RUNTIME === 'edge'` 的运行期守卫拦不住；唯一信号是 Next 的编译告警，行为用例全绿。Node 专属逻辑放 `instrumentation-node.ts`，入口只在 `process.env.NEXT_RUNTIME !== 'edge'` 分支里**动态** import 它（静态 import 会把模块重新拉回边缘图）。判据：`apps/web-next/src/instrumentation-edge-safety.test.ts`（AST：入口只碰 `process.env`，且不静态引用 Node 模块） |
 
 ## 冒烟测试
 

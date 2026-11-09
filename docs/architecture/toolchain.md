@@ -8,7 +8,7 @@
 
 ### 命令入口
 
-命令表的真源在仓库根 `AGENTS.md`「命令」节（7 条：dev / build / lint / format / typecheck / test / test:changed）。使用原则：内循环用 `pnpm test:changed`（只跑与改动相关的文件），全量留给门禁；单包 `pnpm --filter @aieval/<包名> <脚本>` 与根命令的**结果必须一致**（包级配置是真源，根只聚合）。
+命令表的真源在仓库根 `AGENTS.md`「命令」节（8 条：dev / build / start / lint / format / typecheck / test / test:changed）。使用原则：内循环用 `pnpm test:changed`（只跑与改动相关的文件），全量留给门禁；单包 `pnpm --filter @aieval/<包名> <脚本>` 与根命令的**结果必须一致**（包级配置是真源，根只聚合）。
 
 ### 三件套
 
@@ -57,7 +57,7 @@
 
 | 边界 | 状态 | 处置与判据 |
 |---|---|---|
-| tsconfig「并集」是近似说法 | 已登记 | 未含 web-next 应用根的 `instrumentation.ts`（该应用自己的 tsconfig 里有），实际仍被 `src/instrumentation.test.ts` 以 `@/instrumentation` 导入检查到；别拿并集当「与各包 include 逐项相等」的依据 |
+| tsconfig「并集」是近似说法 | 已登记 | 未含 web-next 应用根的启动钩子 `instrumentation.ts` / `instrumentation-node.ts`（该应用自己的 tsconfig 里有），实际仍被 `src/instrumentation.test.ts` 以 `@/instrumentation` 导入检查到；别拿并集当「与各包 include 逐项相等」的依据 |
 | 共享超时基线与包级加宽并存 | 取舍 | 基线 40s / 60s，core 与 api 包级 `testTimeout` 60s；按「宁可超时也不假红」定，别随手调小 |
 | 满载假红判据 | 已登记 | 红不红看**隔离复跑**：满载的 `Test timed out` 是已知噪声，零断言失败 + 隔离全过 ⇒ 不是回归；机器带负载时 `pnpm vitest run --maxWorkers=6 --testTimeout=150000 --hookTimeout=150000` |
 | 根 `pnpm test` 的形态误判 | 已登记 | 它是根上单跑（projects 收齐 8 包），**不是**每包一行输出；不能用「输出里有没有 8 段包级汇总」判断跑全了；`.next/types` 陈旧会让 typecheck 假红（删过源码先重建产物） |

@@ -35,6 +35,7 @@ pnpm test         # vitest 全量测试
 pnpm typecheck    # 全链类型检查
 pnpm lint         # ESLint 全量检查
 pnpm build        # 生产构建
+pnpm start        # 生产服务器 http://localhost:3080（需先 build）
 ```
 
 单包开发：`pnpm --filter @aieval/<包名> <脚本>`。

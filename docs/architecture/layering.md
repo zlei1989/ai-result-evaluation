@@ -110,7 +110,7 @@ packages/client/
 |---|---|---|
 | 表与清单是两份人写的真源，天然会错位 | 风险 | boundaries 测试双向比对 + 解析失败响亮报错；新增 / 删除跨包依赖同时改表和清单，只改一处测试就红 |
 | 类型转出边（client → ui） | 已收口 | 只允许 `export type`、落 `devDependencies`；第三段断言钉住（写回 `dependencies` 就红） |
-| 测试期别名边（web-next → evaluator 源码） | 已收口 | 只活在 `apps/web-next/vitest.config.ts` 的 `resolve.alias`，不进依赖清单；`apps/web-next/instrumentation.ts` 调 `recoverInterruptedRuns` 必须经 `@aieval/api` 转出（web-next 不直接 import evaluator） |
+| 测试期别名边（web-next → evaluator 源码） | 已收口 | 只活在 `apps/web-next/vitest.config.ts` 的 `resolve.alias`，不进依赖清单；`apps/web-next/instrumentation-node.ts`（经入口 `instrumentation.ts` 动态 import）调 `recoverInterruptedRuns` 必须经 `@aieval/api` 转出（web-next 不直接 import evaluator） |
 | FORBIDDEN 名单管不到 `@aieval/*` 依赖边 | 已登记 | 加内部边必须显式落方向表；这条边不会报错，不落文档就是隐性依赖 |
 | agents 的**业务无关**边界（只认通用概念，不知道评测领域） | 已收口 | 不许**值导入** contracts 的业务域契约（判据是导出名命中 `Rubric` / `Score` / `Judge` / `TestCase` / `SETTINGS_`；`import type` 允许）；运行时**用户可见字符串**里不出现业务词（`评分` / `考题` / `候选` / `评审` / `评测` / `rubric` / `scoring`）；厂商能力差异（有没有原生 schema 通道）是**适配器私有知识**。守卫 `packages/server/agents/src/business-agnostic.test.ts`（AST 扫字符串字面量与模板片段 + 值导入检查）；**注释与测试文件不在扫描面内** |
 | ESLint 边界报错文案的指向 | 已收口 | 报错文案指向本页「依赖方向」——不指向任何外部档案，因此没有死链 |
