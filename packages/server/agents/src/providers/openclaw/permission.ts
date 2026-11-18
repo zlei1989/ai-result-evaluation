@@ -1,0 +1,148 @@
+/**
+ * OpenClaw 的权限档落点：**会话权限模式 + 工具 deny 列表**。
+ *
+ * 为什么不用原生 `permissionMode: "read-only"`：它的读边界是会话根（候选 cwd），而评分阶段要读
+ * cwd 之外的 `events.jsonl` / `messages.jsonl`（`AgentRunInput.extraReadPaths`）——Gateway 的
+ * `sessions.create` 没有「额外读放行」这一格。原生 read-only 实测还会保留 `exec` 工具（执行时才拒），
+ * 读不到外部证据时评审者连 `read` 都会被边界挡住。于是只读档按 pi 的做法表达成**工具白名单**：
+ * 用 full 模式放开读边界，用 deny 列表把写 / 执行 / 派发 / 外部副作用全部拿掉。
+ *
+ * 两条口径与 `permission.ts` 的总表同源：
+ *   · `full`：保留编码面（read/ls/write/edit/apply_patch/exec/process）+ 派发 + ask_user + 目标；
+ *   · `read-only`：只留读面 + 目标；写、执行、派发、ask_user、外部副作用全拒。
+ *
+ * **工具面必须逐件裁决**：OpenClaw 默认 58 件工具（含 browser / message / automations / secrets /
+ * memory / media），远多于另外四家。`toolDeny` 是显式名单，`index.test.ts` 会用「出站工具表 ==
+ * 预期集合」把新增/减少一件都变成红，逼迫下一个人重新裁决，而不是静默多给能力。
+ */
+import type { AgentPermission } from '../../types';
+
+/** 与编码任务无关的 OpenClaw 内建工具：两档都拒 */
+export const OPENCLAW_NON_CODING_TOOLS = [
+  'automations',
+  'browser',
+  'canvas',
+  'computer',
+  'conversations_list',
+  'conversations_send',
+  'conversations_turn',
+  'cron',
+  'dashboard',
+  'dir_fetch',
+  'dir_list',
+  'file_fetch',
+  'file_write',
+  'gateway',
+  'github_identity_status',
+  'heartbeat_respond',
+  'image_generate',
+  'intent',
+  'memory_get',
+  'memory_search',
+  'message',
+  'mobile_ui',
+  'music_generate',
+  'node_inference',
+  'nodes',
+  'openclaw',
+  'plugins',
+  'portal',
+  'presence',
+  'progress_card',
+  'screen',
+  'secrets',
+  'sessions',
+  'sessions_history',
+  'sessions_list',
+  'sessions_search',
+  'sessions_send',
+  'skill_library',
+  'skill_workshop',
+  'talk_voice',
+  'terminal',
+  'theme',
+  'transcripts',
+  'tts',
+  'video_generate',
+  'web_fetch',
+  'web_search',
+  'x_search',
+] as const;
+
+/** 只读档额外拒掉的写 / 执行 / 派发面（`group:fs` 的写三件 + runtime + 派发） */
+export const OPENCLAW_MUTATION_TOOLS = [
+  'apply_patch',
+  'edit',
+  'exec',
+  'process',
+  'sessions_spawn',
+  'sessions_yield',
+  'subagents',
+  'write',
+] as const;
+
+/** 只读档连提问也拒：评审阶段没有人坐在 Gateway 前面答它，留下只会挂到预算耗尽 */
+export const OPENCLAW_READ_ONLY_EXTRA_DENY = [
+  'ask_user',
+  'agents_list',
+  'agents_wait',
+] as const;
+
+/** 两档都保留的读面与目标面 */
+export const OPENCLAW_READ_TOOLS = [
+  'get_goal',
+  'create_goal',
+  'update_goal',
+  'read',
+  'ls',
+  'skills_read',
+  'skills_search',
+  'view_image',
+] as const;
+
+/** full 档保留的编码面（在只读面之上加写 / 执行 / 派发 / 提问） */
+export const OPENCLAW_FULL_EXTRA_TOOLS = [
+  'apply_patch',
+  'edit',
+  'exec',
+  'process',
+  'write',
+  'ask_user',
+  'sessions_spawn',
+  'sessions_yield',
+  'subagents',
+  'agents_list',
+  'agents_wait',
+] as const;
+
+/** 一档的落点：会话权限模式由 Gateway 收，工具 deny 由 host 配置收 */
+export interface OpenClawPermissionOptions {
+  /**
+   * Gateway 的 `sessions.create.permissionMode`。两档都用 `full`：
+   * 只读档靠 deny 列表拦写，**不用**原生 read-only 以免读边界挡住 `extraReadPaths`。
+   */
+  sessionPermissionMode: 'full';
+  /** host 配置里的 `tools.deny`（显式名单，按档不同） */
+  toolDeny: readonly string[];
+  /** 本次允许出现的工具名（测试与排障用；不是发给厂商的字段） */
+  expectedTools: readonly string[];
+}
+
+/** 权限档 → OpenClaw 落点（唯一真源） */
+export const OPENCLAW_PERMISSION_OPTIONS: Readonly<Record<AgentPermission, OpenClawPermissionOptions>> = {
+  full: {
+    sessionPermissionMode: 'full',
+    toolDeny: OPENCLAW_NON_CODING_TOOLS,
+    expectedTools: [...OPENCLAW_READ_TOOLS, ...OPENCLAW_FULL_EXTRA_TOOLS].sort(),
+  },
+  'read-only': {
+    sessionPermissionMode: 'full',
+    toolDeny: [...OPENCLAW_NON_CODING_TOOLS, ...OPENCLAW_MUTATION_TOOLS, ...OPENCLAW_READ_ONLY_EXTRA_DENY],
+    expectedTools: [...OPENCLAW_READ_TOOLS].sort(),
+  },
+};
+
+/** 取一档；未识别的档由类型挡住，运行期只做一次断言 */
+export function openClawPermissionOptions(permission: AgentPermission): OpenClawPermissionOptions {
+  return OPENCLAW_PERMISSION_OPTIONS[permission];
+}

@@ -135,7 +135,7 @@ describe('`EvalCandidate.emptyAnswer` 是**三态**，旧数据缺席即「未�
 
 describe('AGENT_KINDS', () => {
   it('全部智能体与表同序同值（真源在 contracts）', () => {
-    expect([...AGENT_KINDS]).toEqual(['cc', 'codex', 'dsh', 'pi']);
+    expect([...AGENT_KINDS]).toEqual(['cc', 'codex', 'dsh', 'pi', 'oc']);
     expect(AgentKindSchema.options).toEqual([...AGENT_KINDS]);
   });
 
@@ -144,6 +144,7 @@ describe('AGENT_KINDS', () => {
     expect(AGENT_LABELS.codex).toBe('Codex');
     expect(AGENT_LABELS.dsh).toBe('DeepSeek Harness');
     expect(AGENT_LABELS.pi).toBe('Pi Coding Agent');
+    expect(AGENT_LABELS.oc).toBe('OpenClaw');
   });
 });
 

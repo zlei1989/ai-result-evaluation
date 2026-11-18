@@ -68,6 +68,13 @@ const TOOL_FAMILY_BY_NAME: Record<string, ToolFamily> = {
   subagent_fork: 'spawn-agent',
   todo_write: 'task',
   ask_user_question: 'ask-user',
+  // openclaw
+  ask_user: 'ask-user',
+  exec: 'run-shell',
+  process: 'run-shell',
+  ls: 'list-files',
+  apply_patch: 'edit-file',
+  sessions_spawn: 'spawn-agent',
 };
 
 /**

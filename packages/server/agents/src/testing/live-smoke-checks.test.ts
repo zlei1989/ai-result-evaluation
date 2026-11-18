@@ -221,6 +221,7 @@ describe('⑦ 耗时格与等待预算（声明驱动消费方）', () => {
       codex: 'minutes',
       dsh: 'minutes',
       pi: 'seconds',
+      oc: 'minutes',
     };
     for (const kind of AGENT_KINDS) expect(scaleOf(kind), `${kind} 的耗时量级`).toBe(declared[kind]);
   });

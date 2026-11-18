@@ -296,6 +296,30 @@ const EXPECTED_METADATA: Record<AgentKind, ExpectedMetadata> = {
     // pi 的「未选」会真的落到一个具体档（`DEFAULT_THINKING_LEVEL` = medium）⇒ 必须声明
     defaultEffort: 'medium',
   },
+  oc: {
+    // 两条 wire 都能收（host 配置的 `models.providers.aieval.api` 由协议决定）
+    protocolTypes: ['openai', 'anthropic'],
+    // 中途取消走 `sessions.abort`（真机实测：chat 落 aborted、lifecycle 落 cancelled）
+    capability: { cancelMidTurn: true, usage: true },
+    messageCapability: permissiveMessageCapability(),
+    injection: { mcp: { state: 'yes', reason: null }, skills: { state: 'yes', reason: null }, notes: [] },
+    interaction: { askUser: 'yes', askUserChannel: 'vendor-tool', askUserReason: null, askUserProofDriver: 'real-path', askUserProofDriverReason: null, notes: [] },
+    turnInjection: {
+      delivery: {
+        round: { state: 'off-by-adapter', reason: 'not-observed', channel: null, gate: null, experimental: false, proofDriver: 'synthetic-fixture' },
+        idle: { state: 'yes', reason: null, channel: 'wire', gate: null, experimental: false, proofDriver: 'real-path' },
+      },
+      retract: {
+        round: { state: 'none', reason: 'Gateway 没有按我们铸的 id 撤回在途输入的公开 RPC' },
+        idle: { state: 'none', reason: 'Gateway 没有按 id 撤回待投消息的公开 RPC；clearQueued 是整条清' },
+      },
+      resume: { state: 'yes', reason: null, channel: 'wire', gate: null, experimental: false, proofDriver: 'real-path' },
+      notes: [],
+    },
+    timing: { runScale: 'minutes', notes: [] },
+    needsMessagesForReasoningEvidence: true,
+    reasoningEfforts: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+  },
 };
 
 describe('listAgentProviders', () => {
@@ -445,7 +469,7 @@ describe('元数据投影（回归网）', () => {
       .filter((provider) => provider.metadata.needsMessagesForReasoningEvidence)
       .map((provider) => provider.kind)
       .sort();
-    expect(needs).toEqual(['codex']);
+    expect(needs).toEqual(['codex', 'oc']);
   });
 
   /**

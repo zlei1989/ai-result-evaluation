@@ -10,7 +10,7 @@ import { AGENT_KINDS, AGENT_LABELS, AgentKindSchema } from './agent';
 
 describe('智能体真源', () => {
   it('清单与顺序固定', () => {
-    expect([...AGENT_KINDS]).toEqual(['cc', 'codex', 'dsh', 'pi']);
+    expect([...AGENT_KINDS]).toEqual(['cc', 'codex', 'dsh', 'pi', 'oc']);
   });
 
   it('每个 id 都有中文标签', () => {
@@ -18,6 +18,7 @@ describe('智能体真源', () => {
     expect(AGENT_LABELS.codex).toBe('Codex');
     expect(AGENT_LABELS.dsh).toBe('DeepSeek Harness');
     expect(AGENT_LABELS.pi).toBe('Pi Coding Agent');
+    expect(AGENT_LABELS.oc).toBe('OpenClaw');
   });
 
   it('schema 只认清单里的 id', () => {

@@ -8,9 +8,9 @@
  * 本文件判的就是「参加」本身。
  *
  * 判据两层，逐层收窄：
- *   ① **目录与注册表一致**：`providers/` 下每个 provider 目录都登记在 `AGENT_KINDS` 里，反之亦然
+ *   ① **目录与注册表一致**：`providers/` 下每个 provider 目录都登记在 `PROVIDER_DIRS` 里，反之亦然
  *      ——加了目录没登记、或登记了没目录，都当场红；
- *   ② **每家都交 fixture 且覆盖自家声明**：`providers/<kind>/conformance.test.ts` 存在、真的调用了
+ *   ② **每家都交 fixture 且覆盖自家声明**：`providers/<目录>/conformance.test.ts` 存在、真的调用了
  *      套件、并且能力声明里声明 `yes` 的格都有对应证明场景。判据表与套件运行时共用
  *      `capabilityProofGroups()`，两处不会各自定义一遍「覆盖」。
  *
@@ -34,12 +34,32 @@ const PROVIDERS_DIR = join(import.meta.dirname, '..');
 const SUITE_DIR = 'conformance';
 
 /**
+ * kind → `providers/` 下的目录名。
+ *
+ * 目录按**产品名**落、kind 是缩写：`oc` 的适配器目录叫 `openclaw`（产品 OpenClaw），其余同名。
+ * 这张表是「目录 ↔ kind 一一对应」的唯一登记点：值不得重复、每个目录都要被认领、每个 kind
+ * 都要有目录（见下面第一组用例）。
+ */
+const PROVIDER_DIRS: Record<AgentKind, string> = {
+  cc: 'cc',
+  codex: 'codex',
+  dsh: 'dsh',
+  pi: 'pi',
+  oc: 'openclaw',
+};
+
+/** 某一家的适配器目录名 */
+function providerDirOf(kind: AgentKind): string {
+  return PROVIDER_DIRS[kind];
+}
+
+/**
  * 某一家的 fixture 源码；读不到给 `null`（由用例名点出「谁没交」，
  * 而不是让 `readFileSync` 抛一个不带 kind 的 ENOENT）。
  */
-function fixtureSourceOf(kind: string): string | null {
+function fixtureSourceOf(kind: AgentKind): string | null {
   try {
-    return readFileSync(join(PROVIDERS_DIR, kind, 'conformance.test.ts'), 'utf8');
+    return readFileSync(join(PROVIDERS_DIR, providerDirOf(kind), 'conformance.test.ts'), 'utf8');
   } catch {
     return null;
   }
@@ -151,8 +171,11 @@ describe('接入守卫：provider 目录与注册表一一对应', () => {
       .map((entry) => entry.name)
       .filter((name) => name !== SUITE_DIR)
       .sort();
-    // 双向比对：「加了目录没登记」与「登记了没目录」都要红，故不是子集断言
-    expect(dirs, 'providers/ 下的目录与 AGENT_KINDS 不一致').toEqual([...AGENT_KINDS].sort());
+    // 双向比对：「加了目录没登记」与「登记了没目录」都要红，故不是子集断言。
+    // 值重复也算错——两家共用一个目录会让「这家有没有交 fixture」分不清。
+    const claimed = Object.values(PROVIDER_DIRS).sort();
+    expect(new Set(claimed).size, `PROVIDER_DIRS 里有重复目录：${claimed.join(' / ')}`).toBe(claimed.length);
+    expect(dirs, 'providers/ 下的目录与 PROVIDER_DIRS 不一致').toEqual(claimed);
   });
 });
 
@@ -160,7 +183,7 @@ describe('接入守卫：每家都交出一致性套件 fixture', () => {
   for (const kind of AGENT_KINDS) {
     it(`${kind}：conformance.test.ts 存在且真的调用了套件`, () => {
       const source = fixtureSourceOf(kind);
-      expect(source, `${kind} 没有 providers/${kind}/conformance.test.ts——一致性套件对它整份不生效`).not.toBeNull();
+      expect(source, `${kind} 没有 providers/${providerDirOf(kind)}/conformance.test.ts——一致性套件对它整份不生效`).not.toBeNull();
       expect(source, `${kind} 的 fixture 没有调用 describeProviderConformance`).toContain('describeProviderConformance(');
       expect(source, `${kind} 的 fixture 没有交 scenarios（空套件等于没参加）`).toContain('scenarios:');
     });
@@ -439,6 +462,7 @@ const REAL_PATH_CLIENT_PATH: Record<AgentKind, readonly string[]> = {
   codex: ['codexProvider.run', 'defaultCodexRuntimeHooks'],
   dsh: ['dshProvider.run'],
   pi: ['runPiCandidateIn'],
+  oc: ['openClawProvider.run'],
 };
 
 /**
@@ -514,7 +538,7 @@ describe('接入守卫：人工消息面的证明安排与 real-path 的真伪',
       const block = turnInjectionBlockOf(fixtureSourceOf(kind) ?? '');
       expect(
         block,
-        `${kind}：交了 turnInjection 声明，但 providers/${kind}/conformance.test.ts 里读不到那一组`
+        `${kind}：交了 turnInjection 声明，但 providers/${providerDirOf(kind)}/conformance.test.ts 里读不到那一组`
           + '——声明与证明安排必须同一处登记（写进各自专文的那种形状读不出一格一格的真伪）',
       ).not.toBe('');
       for (const cell of TURN_INJECTION_CELLS) {

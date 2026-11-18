@@ -6,7 +6,7 @@
 getProvider(kind).run(input): Promise<AgentRunResult>
 ```
 
-四家（Claude Code / Codex / DeepSeek Harness / Pi Coding Agent）的差异——厂商包入口形状、环境变量落点、权限档位、
+五家（Claude Code / Codex / DeepSeek Harness / Pi Coding Agent / OpenClaw）的差异——厂商包入口形状、环境变量落点、权限档位、
 事件口径、释放方式——**全部挡在包内**。调用方（编排层 / 评分层）只按 `kind` 解析、只看元数据、
 只读 `AgentRunResult`，因此接一家新厂商 = 加一个 `providers/<id>/` 目录 + 注册表一行，调用方一行不改。
 
@@ -32,8 +32,8 @@ pnpm --filter @aieval/agents lint        # 本包 eslint
 
 运行侧的前置条件（缺了会在 `run()` 里折成 `AGENT_FAILED` / `AGENT_LOAD_FAILED`，而不是在装包时报错）：
 
-- 对应厂商包必须在 `node_modules` 里且导出面与适配器期望一致（四家都在本包 `dependencies` 里）；
-- 对应 CLI 必须可用：`claude` / `dsh` 走 `PATH`；**codex 不用 `PATH`**——适配器解析厂商包自带的可执行文件（`providers/codex/appserver/binary.ts`）并 spawn `codex app-server`。本包不代装、不代为登录；
+- 对应厂商包必须在 `node_modules` 里且导出面与适配器期望一致（四家 SDK 都在本包 `dependencies` 里；OpenClaw 不在此列，见下一条）；
+- 对应 CLI 必须可用：`claude` / `dsh` 走 `PATH`；**codex 不用 `PATH`**——适配器解析厂商包自带的可执行文件（`providers/codex/appserver/binary.ts`）并 spawn `codex app-server`；**OpenClaw 也不走仓内依赖**——适配器从 `AIEVAL_OPENCLAW_BIN` 或 `PATH` 解析宿主 `openclaw@2026.11.2`，校验版本与 Node 后 spawn `openclaw gateway`，Gateway host 按环境键复用。本包不代装、不代为登录；
 - 一行一份 `cwd` + `configHome`：适配器只负责把凭据交给厂商运行时——**子进程型**走**替换型子进程环境**（宿主 `process.env` 一个字节也不动）、**in-process 型**（pi）只走内存（内存凭据存储 + 每 run 一个 providerId）；两者都不碰宿主的 `~/.claude` / `~/.codex`。
 
 ### 最小用法
@@ -80,7 +80,7 @@ if (!result.ok) console.error(result.error?.code, result.error?.message);
 |---|---|---|
 | `getProvider(kind)` | 函数 | 按 `kind` 解析适配器；未注册的 kind **抛错**（信息含可用清单） |
 | `listAgentProviders()` | 函数 | 全部适配器（**返回副本**）；顺序 = 前端下拉顺序，与 `AGENT_KINDS` 同序 |
-| `AGENT_KINDS` | 值 | 四家 kind 的清单，**再导出**自 `@aieval/contracts`（真源在那里） |
+| `AGENT_KINDS` | 值 | 五家 kind 的清单，**再导出**自 `@aieval/contracts`（真源在那里） |
 | `acceptsProtocol(metadata, protocol)` | 函数 | 该家能不能收这条协议（读 `metadata.protocolTypes` 的**集合**）；表单过滤、创建校验、评分智能体校验与编排层复检四处都读它，**不许各写一份** |
 | `protocolMismatchMessage(metadata, protocol)` | 函数 | 协议不匹配时的**中文文案**（列出该家接受的**集合**而不是单值） |
 | `disposeLiveSessions()` | 函数 | 宿主停机回收：释放**本进程在册**的全部在途会话（先一起发停止，再一起等各自释放完）。供 `apps/web-next/instrumentation.ts` 的 SIGTERM / SIGINT 处理器调用——停机那一刻拿不到任何一次 `run()` 的返回值，只有在册表找得到在途会话 |

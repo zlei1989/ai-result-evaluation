@@ -932,6 +932,15 @@ const FAKE_RESUME_CELLS = {
     proofDriver: 'real-path',
     proofDriverReason: null,
   },
+  oc: {
+    state: 'unverified',
+    reason: 'unverified',
+    channel: 'wire',
+    gate: null,
+    experimental: false,
+    proofDriver: 'synthetic-fixture',
+    proofDriverReason: 'evaluator 夹具不模拟 OpenClaw 的续接；真路径守卫在 providers/openclaw 的真机用例里',
+  },
 } satisfies Record<AgentKind, TurnInjectionCapability['resume']>;
 
 /**
@@ -1019,6 +1028,18 @@ const FAKE_PROVIDER_METADATA = {
     turnInjection: fakeTurnInjection(FAKE_RESUME_CELLS.dsh),
     needsMessagesForReasoningEvidence: false,
     defaultEffort: 'high',
+  },
+  oc: {
+    // 两条 wire 都能收（host 配置的 models.providers.aieval.api 由协议决定）
+    protocolTypes: ['openai', 'anthropic'],
+    capability: { cancelMidTurn: true, usage: true },
+    reasoningEfforts: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+    injection: { mcp: { state: 'yes', reason: null }, skills: { state: 'yes', reason: null }, notes: [] },
+    interaction: { askUser: 'yes', askUserChannel: 'vendor-tool', askUserReason: null, askUserProofDriver: 'real-path', askUserProofDriverReason: null, notes: [] },
+    timing: { runScale: 'minutes', notes: [] },
+    messageCapability: FAKE_MESSAGE_CAPABILITY,
+    turnInjection: fakeTurnInjection(FAKE_RESUME_CELLS.oc),
+    needsMessagesForReasoningEvidence: true,
   },
   pi: {
     // 两条 wire 都能收（in-process SDK 自注册 provider，协议决定 wire）

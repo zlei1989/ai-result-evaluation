@@ -20,6 +20,9 @@
  *     见下面 `PiPermissionOptions` 的注释。
  *
  * 这里只放**权限相关**的选项；模型、cwd、env、超时等仍由各适配器自己拼。
+ * OpenClaw 例外：它没有一对一的 SDK 选项，只读档靠**工具 deny 列表**表达，表与厂商工具名同处
+ * `providers/openclaw/permission.ts`（放这里会让共享表知道 OpenClaw 的工具名，而那不是本文件的职责）；
+ * 它的两档落点由 `providers/openclaw/permission.test.ts` 逐格钉住。
  *
  * **`AgentRunInput.extraReadPaths` 刻意不落这几张表**：它只被 claude 消费——翻成 SDK 的
  * `Options.additionalDirectories`（`--add-dir`），是 **query option** 而不是权限档选项

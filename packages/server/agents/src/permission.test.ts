@@ -244,6 +244,7 @@ describe('权限表', () => {
       'cc',
       'codex',
       'dsh',
+      'oc',
       'pi',
     ]);
   });

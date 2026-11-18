@@ -9,6 +9,7 @@
 import { createLogger } from '@aieval/core';
 import type { SubagentRecord, UsageTiming, UsageTokens, UsageTurn } from '@aieval/contracts';
 import { createEventEmitter, logDraft, type AgentEventDraft, type EventEmitter } from './emit';
+import { disposeAgentHosts } from './host-hooks';
 import { classifyAgentFailure, type AgentFailure } from './errors';
 import { createMessageAssembler, type BlockIndexAllocator, type MessageDraft } from './message';
 import { releaseTurn, RELEASE_GRACE_MS } from './release';
@@ -68,6 +69,11 @@ export interface TurnContext {
    * 投进来的草稿与通知流里那些走**同一条路**（合并器 → `onMessage`），消费方看不出差别。
    */
   emitMessage: (draft: MessageDraft) => void;
+  /**
+   * **子任务行的流外投递口**：子会话还在跑时就要把 `running` 行交给账本，界面才能出现可点的
+   * 子任务节点并挂上后续子消息；只等 `finalize.subagents` 会在子会话跑完前一直空着。
+   */
+  emitSubagent: (record: SubagentRecord) => void;
 }
 
 /** 收尾产出的两类载荷：运行级事件与内容级消息（顺序即产出顺序，各自内部保序） */
@@ -492,6 +498,7 @@ const TOOL_IN_FLIGHT_SUSPENDS_WATCHDOG: Record<AgentKind, boolean> = {
   codex: false,
   dsh: true,
   pi: true,
+  oc: true,
 };
 
 /**
@@ -511,6 +518,7 @@ const AWAITING_ANSWER_SUSPENDS_WATCHDOG: Record<AgentKind, boolean> = {
   codex: true,
   dsh: true,
   pi: true,
+  oc: true,
 };
 
 /**
@@ -530,6 +538,7 @@ const INJECTION_WAIT_SUSPENDS_WATCHDOG: Record<AgentKind, boolean> = {
   codex: false,
   dsh: false,
   pi: false,
+  oc: false,
 };
 
 /**
@@ -571,7 +580,10 @@ const liveSessions = new Set<LiveSession>();
  */
 export async function disposeLiveSessions(): Promise<void> {
   const sessions = [...liveSessions];
-  if (sessions.length === 0) return;
+  if (sessions.length === 0) {
+    await disposeAgentHosts();
+    return;
+  }
   const logger = createLogger('agents/lifecycle');
   logger.warn('宿主停机：回收在途会话', {
     count: sessions.length,
@@ -586,6 +598,7 @@ export async function disposeLiveSessions(): Promise<void> {
     }
   }
   await Promise.all(sessions.map((session) => session.released));
+  await disposeAgentHosts();
 }
 
 /**
@@ -1272,7 +1285,7 @@ export async function runTurn(input: AgentRunInput, hooks: TurnHooks): Promise<A
     noteRoundTrip();
     noteActivity();
     armWatchdog();
-    started = await hooks.start({ input, controller, emitter, askUser, inject, emitMessage });
+    started = await hooks.start({ input, controller, emitter, askUser, inject, emitMessage, emitSubagent });
     logger.debug('适配器已启动，开始消费事件流', {
       kind: hooks.kind,
       cwd: input.cwd,

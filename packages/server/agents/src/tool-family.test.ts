@@ -42,7 +42,9 @@ describe('classifyTool：按名字查表，跨家同族', () => {
     expect(classifyTool('Write')).toBe('write-file');
     expect(classifyTool('Edit')).toBe('edit-file');
     expect(classifyTool('MultiEdit')).toBe('edit-file');
-    expect(classifyTool('apply_patch')).toBeNull(); // codex 的条目名在适配器侧硬编码，不在表里
+    // openclaw 的 apply_patch 是**模型可见工具名**（codex 的条目名仍由适配器硬编码）；
+    // 归到 edit-file 才能让「改文件」标签与跨家族统计一致
+    expect(classifyTool('apply_patch')).toBe('edit-file');
     expect(classifyTool('Grep')).toBe('search-content');
     expect(classifyTool('grep')).toBe('search-content');
     expect(classifyTool('Glob')).toBe('list-files');

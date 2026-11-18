@@ -1,6 +1,6 @@
 # 故障索引
 
-四家厂商适配 FAQ 的现象条目索引：标题照抄报错原文（含报错码与英文原句），排障时拿报错原文在本页一搜即命中，锚点直达对应 FAQ 的方案层条目。根因与解决办法在 FAQ 原文，本页只做标题与链接，不复制方案层内容——单一真源。
+五家厂商适配 FAQ 的现象条目索引：标题照抄报错原文（含报错码与英文原句），排障时拿报错原文在本页一搜即命中，锚点直达对应 FAQ 的方案层条目。根因与解决办法在 FAQ 原文，本页只做标题与链接，不复制方案层内容——单一真源。
 
 ### Codex
 
@@ -128,12 +128,23 @@
 - [`expected 'session-file' to be 'wire'` + `子任务一条逐字增量都没有`（满载时 red、空载时 green 的假红）](/faq/pi#expected-session-file-to-be-wire-子任务一条逐字增量都没有-满载时-red、空载时-green-的假红)
 - [`pi 本次调用失败（…）：厂商原文「500 {"type":"error","error":{"type":"api_error","message":"服务维护中"}}」`（网关第三条请求已经成功，这一行仍按失败落盘）](/faq/pi#pi-本次调用失败-厂商原文「500-type-error-error-type-api-error-message-服务维护中-」-网关第三条请求已经成功-这一行仍按失败落盘)
 
+### OpenClaw
+
+- [AGENT_LOAD_FAILED：找不到 openclaw 可执行文件（spawnSync openclaw ENOENT）](/faq/openclaw#agent-load-failed-找不到-openclaw-可执行文件-spawnsync-openclaw-enoent)
+- [exec denied: host=gateway security=deny](/faq/openclaw#exec-denied-host-gateway-security-deny)
+- [missing scope: operator.admin](/faq/openclaw#missing-scope-operator-admin)
+- [OpenClaw config is invalid：models.providers.aieval: Unrecognized key: "name" / tools.exec.mode: mode cannot be combined with security or ask in the same exec object](/faq/openclaw#openclaw-config-is-invalid-models-providers-aieval-unrecognized-key-name-tools-exec-mode-mode-cannot-be-combined-with-security-or-ask-in-the-same-exec-object)
+- [Runtime "openclaw" is not available for aieval/m1. Refresh the model catalog and choose again.](/faq/openclaw#runtime-openclaw-is-not-available-for-aieval-m1-refresh-the-model-catalog-and-choose-again)
+- [Agent main has not completed startup inspection and preparation. Inspection and writable admission continue after the Gateway listener binds.](/faq/openclaw#agent-main-has-not-completed-startup-inspection-and-preparation-inspection-and-writable-admission-continue-after-the-gateway-listener-binds)
+- [AGENT_LOAD_FAILED：OpenClaw 版本不受支持：本适配器验过的是 2026.11.2，本机是 2026.7.1](/faq/openclaw#agent-load-failed-openclaw-版本不受支持-本适配器验过的是-2026-11-2-本机是-2026-7-1)
+- [AGENT_MCP_UNAVAILABLE：MCP「context7」未能启动：工具表里没有它的工具（这一家起不来时不投结构化错误）](/faq/openclaw#agent-mcp-unavailable-mcp「context7」未能启动-工具表里没有它的工具-这一家起不来时不投结构化错误)
+- [工具调用 × 1 skills_read 结果未采集](/faq/openclaw#工具调用-×-1-skills-read-结果未采集)
+- [子会话抽屉没有实时消息（只有派发卡片，收尾后才一次性出现）](/faq/openclaw#子会话抽屉没有实时消息-只有派发卡片-收尾后才一次性出现)
+
 ## 跨家与环境
 
 **不属于任何一家厂商**的条目（任何一家只要注入了会拉起浏览器的 MCP server 都成立；`unsupported call` 那种
-「某一家 × 某个环境」的组合仍归该厂商 FAQ）。落点是知识文章，不在四份 FAQ 原文里——本页只给指针。
-本节的条目**不受**上面那条「目录层与四份 FAQ 二级标题集合逐字一致」的守卫约束（那条守卫只管四个厂商分组）。
+「某一家 × 某个环境」的组合仍归该厂商 FAQ）。落点是知识文章，不在厂商 FAQ 原文里——本页只给指针。
+本节的条目**不受**上面那条「目录层与五份厂商 FAQ 二级标题集合逐字一致」的守卫约束（那条守卫只管厂商分组）。
 
 - [候选结束后仍能 `pgrep` 到上一轮的浏览器（重跑同一候选撞 `Browser is already in use for …, use --isolated …`）](/protocols/process-lifecycle#行结束后仍能-pgrep-到上一轮的浏览器-重跑同一行撞-browser-is-already-in-use-for-use-isolated)
-
-## 维护口径

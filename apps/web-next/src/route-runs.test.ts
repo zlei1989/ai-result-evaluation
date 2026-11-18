@@ -442,7 +442,7 @@ describe('GET /api/runs/model-options', () => {
     const groups = (await res.json()) as Array<Record<string, unknown>>;
 
     expect(res.status).toBe(200);
-    expect(groups.map((group) => group.agentKind)).toEqual(['cc', 'codex', 'dsh', 'pi']);
+    expect(groups.map((group) => group.agentKind)).toEqual(['cc', 'codex', 'dsh', 'pi', 'oc']);
     // 键集合钉死：两侧（api / client）各声明过一次这个形状，谁偷偷加字段都会在这里失败。
     // `efforts`（思考强度的档位域）是有意加的第六格。
     // `messageCapability`（消息能力声明）是 ****api 加的第七格——

@@ -2,7 +2,7 @@
 
 ## 定位
 
-cc / codex / dsh / pi 四家厂商智能体的逐项对照：接了四家之后，差异吸收在各自适配器里，但选型、写跨厂商代码、排障时需要一张按维度的对比表。命名不是对齐键——对齐只在语义类别层做。
+cc / codex / dsh / pi 四家厂商智能体的逐项对照。OpenClaw 是网关型（host + WebSocket RPC），与这四家的逐格表不同，差异单列在本页末节「OpenClaw 的差异」；命名不是对齐键——对齐只在语义类别层做。
 
 ## 形态与交互
 
@@ -124,3 +124,21 @@ cc / codex / dsh / pi 四家厂商智能体的逐项对照：接了四家之后�
 
 - 知识文章：[《Claude Code 接入》](/protocols/cc)、[《Codex 接入》](/protocols/codex)、[《DeepSeek Harness 接入》](/protocols/dsh)、[《Pi Coding Agent 接入》](/protocols/pi)（字段级细节）、[《MCP 配置》](/features/mcp-config)（四家 MCP 接法的配置面与失败判据）、[《技能配置》](/features/skills-config)（四家 skills 接法的配置面与三态判据）、[《消息规范》](/protocols/message-spec)（归一契约）、[《进程生命周期》](/protocols/process-lifecycle)、[《Provider 抽象与 run 入口》](/protocols/provider-run)
 - 活文档：四份厂商 FAQ（[Codex](/faq/codex) / [Claude Code](/faq/claude-code) / [DeepSeek Harness](/faq/deepseek-harness) / [Pi Coding Agent](/faq/pi)）——按报错原文 grep
+
+## OpenClaw 的差异（不并入上面四家的逐格表）
+
+OpenClaw 是**网关型**：一行是一个 `openclaw gateway` 进程 + WebSocket RPC（wire v4），不是单进程编码 CLI；`openclaw` 本体按宿主外部 CLI 解析，不进仓内依赖。它与另外四家的结构性差异：
+
+| 维度 | OpenClaw |
+|---|---|
+| 驱动形态 | 宿主 `openclaw gateway` 子进程 + 自实现 WS 客户端；host 按环境键**跨 run 复用** |
+| 进程成本 | 单 host 冷启动 4–6 s、RSS 约 1.6 GB；默认最多 2 个 host |
+| `configHome` | **共享 host state/home**（同环境 run），不是每 run 独立目录 |
+| 权限档 | `full` = `permissionMode:"full"`；`read-only` = `permissionMode:"full"` + 写/执行/派发工具 deny 列表（为了读 `extraReadPaths`） |
+| 工具面 | 默认 58 件，收窄到编码相关 + `ask_user` + skills 读；`toolSearch:false` 直接可见 |
+| MCP / skills | 厂商侧证据分别是工具表 `mcp__*` 与 `skills.status`；没有 MCP connected 状态 |
+| 提问 | `question.list` / `question.resolve` 的 pending question；题面由适配器物化进账本 |
+| 人工消息 | `idle` 的 `followup` 真路径量到补充句进下一次请求；`round` 的 `steer` 会 abort 在途 run ⇒ `off-by-adapter`；撤回 `none` |
+| 结构化输出 | 无主会话原生 schema 通道：提示词填充 + 同 session 修正；`applied.structuredOutput` 恒 false |
+| 用量 | `chat.history` 逐 assistant 消息 `input` / `cacheRead` / `output`；合计含子会话 |
+| 生命周期 | `sessions.abort` 中途取消（实测 canceled）；host 停机由 `disposeAgentHosts` 回收 |

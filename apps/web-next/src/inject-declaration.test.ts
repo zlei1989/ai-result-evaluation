@@ -25,8 +25,8 @@ function declarations(): Map<string, TurnInjectionCapability | undefined> {
 }
 
 describe('turnInjection 从注册表透到创建期元数据（逐格原样，api 不裁剪）', () => {
-  it('四家都交了这一组（今天的事实；整组不交的家会以 `undefined` 出现，不是被编一份）', () => {
-    expect([...declarations().keys()].sort()).toEqual(['cc', 'codex', 'dsh', 'pi']);
+  it('五家都交了这一组（今天的事实；整组不交的家会以 `undefined` 出现，不是被编一份）', () => {
+    expect([...declarations().keys()].sort()).toEqual(['cc', 'codex', 'dsh', 'oc', 'pi']);
     for (const [kind, declaration] of declarations()) {
       expect(declaration, `${kind} 没有交 turnInjection：输入区会一律读成「不知道」`).toBeDefined();
     }

@@ -70,10 +70,11 @@ Tab 顺序是 基础（模型供应商 / 界面主题 / 自定义请求头 / 存
 | codex | `mcpServer/startupStatus/updated` | `failed` ⇒ **候选失败** + `error` 原文点名到台；`ready` ⇒ 已就绪（**只到「装上了」这一档**，工具能不能调是另一回事，见「已知边界」） |
 | dsh | `request/header` 事件的 `data.header.tools` | 表里有 `mcp__<serverName>__*` ⇒ 已就绪；表在、里面没有它 ⇒ **候选失败**——这一家起不来时工具**静默**消失、会话照常跑完、无结构化错误，这是唯一判据 |
 | pi | 出站请求体的 `tools`（`before_provider_request` 观察者抓下来的厂商工具表） | 表里有 `mcp__<名>__*` ⇒ 已连上；表在、里面没有它 ⇒ **候选失败**——与 dsh 同档：起不来时工具**静默**消失、会话照常跑完、无结构化错误。这一家**没有**「每台一张状态表」那种东西，工具面就是最硬的证据。首次 prompt 等 `direct` 档服务器 **10 s**（不是连接超时，超时之后照常重连） |
+| OpenClaw | `tools.effective` 的**这一 session 有效工具表**（不是 `chat.history` 调用名） | 表里有 `mcp__<server>__*` ⇒ 已连上；表在、里面没有它 ⇒ **候选失败**（`vendor-tool-table`）。OpenClaw 的 id 是 `server__tool`，适配器补 `mcp__` 前缀；`mcp-not-*` 通知或 RPC 失败 ⇒ `tools:null`、记 `unverified`，不把「还没连上」写成失败。stdio 的 `npx -y @playwright/mcp@latest` 冷启动超过 30 s，连接预算放到 120 s |
 
 厂商事实**逐拍长**时（codex 的启动状态、dsh 的工具表每条都交全量）统一**取最后一条**：候选级观测格与环境抽屉因此对同一行给同一个结论。
 
-**工具名里的服务器名不是四家一个写法**（判据取 `@aieval/contracts` 的 `matchMcpToolName`）：pi 与 codex 把名字里非 `[A-Za-z0-9_]` 的字符改写成 `_`（配置名 `my-server` 出站就是 `mcp__my_server__echo`），cc 与 dsh 原样保留（`mcp__my-server__echo`）。匹配器**先精确、再回退到归一化形态**，两种写法都判「已连上」；**前缀必须整段**（`mcp__<name>__`），`mcp__playwright-extra__x` 不给 `playwright` 记账。
+**工具名里的服务器名不是五家一个写法**（判据取 `@aieval/contracts` 的 `matchMcpToolName`）：pi 与 codex 把名字里非 `[A-Za-z0-9_]` 的字符改写成 `_`（配置名 `my-server` 出站就是 `mcp__my_server__echo`），cc 与 dsh 原样保留（`mcp__my-server__echo`）。匹配器**先精确、再回退到归一化形态**，两种写法都判「已连上」；**前缀必须整段**（`mcp__<name>__`），`mcp__playwright-extra__x` 不给 `playwright` 记账。
 
 两台服务器名在厂商工具表里同形时（`my-server` 与 `my_server` 都是合法名字），那一批工具**归不到**具体哪一台 ⇒ 只有精确命中的那台算数，另一台记 `未验证` 并附一句说明（观测格的 `note`，抽屉里紧跟在自己那行后面）。**这不是失败**：证据不足不升级成「这台没起来」，也绝不把 A 的工具记到 B 头上。
 
