@@ -31,23 +31,25 @@
 - 选 `DSH` → **两类协议供应商的模型都列**（它的集合是 `['openai','anthropic']`：两条 wire 都真机跑通含计量）。
 - 自动拉取（`fetched`）与手工维护（`manual`）的模型用 `Tag` 区分来源。
 - 过滤后无可选项时，该候选立即内联 `Alert` 说明原因与出路，实际文案「{智能体} 没有可选的模型：请到设置里添加协议匹配的供应商，并为它维护模型清单」——`ui` 不硬编码「哪家配哪种协议」。
-- 候选池与元数据的唯一出口是 `GET /api/runs/model-options`（`listAgentModelOptions()`）：一次取回四家的 `protocolTypes` / `usage` / `cancelMidTurn` / `efforts` / `defaultEffort`（仅声明该格的家出现）/ `messageCapability` 与各自过滤后的模型清单，**表单不硬编码四家与协议的对应关系**。
+- 候选池与元数据的唯一出口是 `GET /api/runs/model-options`（`listAgentModelOptions()`）：一次取回各家的 `protocolTypes` / `usage` / `cancelMidTurn` / `efforts` / `messageCapability` / `turnInjection?` 与各自过滤后的模型清单，**表单不硬编码各家与协议的对应关系**。
 - 模型下拉在模型名后补窗口 `Tag`（`1M` / `200K`），`Select` 的 value 不变（仍是 `providerId::modelId`）；**换模型或换智能体都要作废候选已选强度**（与「换智能体作废模型」同一口径）。
 
 ### 思考强度
 
-- **未选 = 不指定**（dsh 的适配器落到它自己的缺省 `high`、pi 落到 `medium`；claude / codex 干脆不传、由厂商推断），**要关闭必须显式选 `off`**（契约里的统一档名 `EFFORT_OFF`，各家负责翻成厂商词汇）；档位字符串按上游词汇**原样透传**，四家都不做值映射、不做就近取整（`medium` → `high` 是静默改语义）。
-- 强度下拉的选项 = 该候选当前模型的 `option.efforts`（服务端已算好投影进行的池；一个档都没有该键**不出现**，界面只给「未指定」）；推荐档标「推荐」、**默认不预选**（预选会让「我没选过」与「我选了推荐档」在快照里长得一样）；占位符是「未指定（DeepSeek Harness 用 high）」——厂商名与缺省档都由注册表元数据拼出；**关闭档不带「推荐」后缀**。
+- **未选 = 不指定**：各适配器把厂商的思考强度字段**整个省掉**（不是传一个默认档，也不是 `undefined` 占位）——claude / codex / openclaw 本来就不传，dsh 不再注入 `high`、pi 不再注入 `medium`；实际跑在哪个档由厂商 / 模型默认决定（dsh 在本网关的模型默认实测是「不发 reasoning」）。**要关闭必须显式选 `off`**（契约里的统一档名 `EFFORT_OFF`，各家负责翻成厂商词汇）；档位字符串按上游词汇**原样透传**，不做值映射、不做就近取整（`medium` → `high` 是静默改语义）。
+- 强度下拉的选项 = 该候选当前模型的 `option.efforts`（服务端已算好投影进行的池；一个档都没有该键**不出现**，界面只给「未指定」）；推荐档标「推荐」、**默认不预选**（预选会让「我没选过」与「我选了推荐档」在快照里长得一样）；占位符就是「未指定」——未选时没有可承诺的具体档；**关闭档不带「推荐」后缀**。
 - 候选 =（上游声明过 `supportedEfforts` ? 上游 ∩ 该家档位域 : 该家**完整档位域**）**∪ 关闭档**，在服务端算好；关闭档 `EFFORT_OFF` 若该家能收且不在交集里则并入并**排第一位**——它表达的是「我们这一侧关掉思考」，不是模型声明的能力，不受交集裁剪。档位域只有一处算法：`intersectEfforts`（`contracts/src/effort.ts`），两个角色四个调用点共用——候选池传**该家完整档位域**，评分校验与设置页评分配置卡片传规范五档 `CANONICAL_EFFORT_LEVELS`。
-- 每个智能体的档位域写进注册表元数据（`reasoningEfforts`，**必填**，由注册表测试强制每家显式声明）；「未选时实际会用的档」也写进元数据（`defaultEffort`，**只有 dsh 声明**）：
+- 每个智能体的档位域写进注册表元数据（`reasoningEfforts`，**必填**，由注册表测试强制每家显式声明）；**「未选时会落到哪一档」不进元数据**——未选时各适配器不下发强度字段，没有可声明的东西。今天的档位域：
 
-| 智能体 | `reasoningEfforts` | `defaultEffort` |
+| 智能体 | `reasoningEfforts` | 备注 |
 |---|---|---|
-| cc | `['off', 'low', 'medium', 'high', 'xhigh', 'max']` | ——（未选由厂商推断） |
+| cc | `['off', 'low', 'medium', 'high', 'xhigh', 'max']` | —— |
 | codex | `['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']` | ⚠️ `ultra` / `persistent` 被**厂商改写**：分别落到「该模型最高档」与 `disabled`（关掉推理） |
-| dsh | `['off', 'low', 'high', 'max']` | `'high'` |
+| dsh | `['off', 'low', 'high', 'max']` | 由 overlay 的 `DSH_REASONING_WIRE` 派生 |
+| pi | `['off', 'minimal', 'low', 'medium', 'high', 'max']` | 不收 `xhigh`（厂商会静默夹档） |
+| oc | `['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']` | —— |
 
-- **创建与编辑都按同一份候选校验，未选也要校验**（`declared = row.effort ?? metadata.defaultEffort`，`declared` 不在候选里就建行即拒；没声明 `defaultEffort` 的家未选不校验）——这一道拦的是**绕过表单直接打接口**：命中即抛 `INVALID_QUERY`，中文原因**同时点名两个值域**与最终候选（「{智能体} 不能按 {档} 跑 {模型}：该模型支持的档位是 …，{智能体} 能收的是 …，可选的是 …」），未选档位触发时还要说明「未选档位时 {智能体} 会用 {档}」。
+- **创建与编辑都按同一份候选校验，但只有显式选过才校验**（`candidate.effort !== undefined` 且不在候选里 ⇒ 建行即拒）——这一道拦的是**绕过表单直接打接口**：命中即抛 `INVALID_QUERY`，中文原因**同时点名两个值域**与最终候选（「{智能体} 不能按 {档} 跑 {模型}：该模型支持的档位是 …，{智能体} 能收的是 …，可选的是 …」）。未选不校验、也不替它补一个档。
 
 ### 提交与落库
 
@@ -61,7 +63,7 @@
 - **强度进行的快照**（`candidates[].effort`），**窗口不进**：窗口是模型属性（与 `baseUrl` 同口径，运行时现读），强度是这个候选的配置（与 `modelId` 同级，必须跟着行一起被重跑、被展示、被比较）。记的是**我们要求的**档位，不是实际生效的档位。
 - `EvalRun` 冗余快照：`caseId` + `caseTitle` / `repoPath` / `repoBranch` / `commitHash` / `rubric` / `includeSteps` 七格——用例改分支 / 删除后，这一轮从哪个分支的哪个 commit、用哪把尺子、开没开「包含步骤」起跑仍读得出来；分支 tip 每次评测重新解析（跟随语义），`commitHash` 钉死（优先于分支）。
 - 备注（`EvalRun.note`）是**这一轮自己的用户注解**，不在这七格快照链里：换用例不重取它，列表标题列 / 详情顶部显示时也不从用例回查（用例改名 / 删除都不影响）。
-- `AgentModelOption`：`contextWindow?`、`efforts?`（已按规则算过）、`recommendedEffort?`（必须落在 `efforts` 里才有值）；`AgentOptionGroup`：`efforts`（该家完整取值域，**唯一消费方是设置页的评分配置卡片**——候选表单不读它，候选内强度选项来自模型条目自己的 `efforts`）、`defaultEffort`、`messageCapability`。
+- `AgentModelOption`：`contextWindow?`、`efforts?`（已按规则算过）、`recommendedEffort?`（必须落在 `efforts` 里才有值）；`AgentOptionGroup`：`efforts`（该家完整取值域，**唯一消费方是设置页的评分配置卡片**——候选表单不读它，候选内强度选项来自模型条目自己的 `efforts`）、`messageCapability`、`turnInjection?`。
 
 ## 状态机与时序
 

@@ -89,8 +89,8 @@ export function resolveJudgeRoute(): TextRoute {
  * `judgeCandidate` / `judgeCandidateByAgent` 今天是纯入参的（不读配置、不碰落盘），由调用方把值传进去。
  * 为什么不做成 `TextRoute` 的一格：那是**连接事实**，而强度是**请求参数**
  * （与 `AgentRunInput.effort` 的既有口径同源）。
- * 未配置（老配置读盘后是 `undefined`）= 未指定：文本侧一个强度键都不发（听网关缺省），
- * 智能体侧走该家适配器自己的缺省——**两边可以不落到同一个档**，故它不能靠一个共享常量表达。
+ * 未配置（老配置读盘后是 `undefined`）= 未指定：两条通路都不下发强度字段（文本侧不写 reasoning、
+ * 智能体侧适配器省掉厂商字段），实际落在哪个档由网关 / 厂商 / 模型默认决定。
  */
 export function resolveJudgeEffort(): string | undefined {
   return loadConfig().settings.defaultJudge?.effort;

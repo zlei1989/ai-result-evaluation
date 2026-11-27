@@ -167,9 +167,9 @@ export interface PiSessionOptions {
   sessionManager: unknown;
   tools: string[];
   /**
-   * 思考档（本仓 `input.effort` 的落点）。**必须显式给**：不给时这一格由 pi 自己的设置与缺省
-   * （`DEFAULT_THINKING_LEVEL`）决定，而本仓 metadata 已经把那个缺省声明成 `defaultEffort`
-   * ——靠厂商默认值兑现的声明，厂商改了我们就静默说错话。
+   * 思考档（本仓 `input.effort` 的落点）。**可选**：未选时这一格整个不出现，
+   * 由 pi 依次按续接会话的已存档 / 设置里的 per-model / 全局默认 / `DEFAULT_THINKING_LEVEL`
+   * 自己解析——本仓不替它选一个档。
    */
   thinkingLevel?: string;
   /**

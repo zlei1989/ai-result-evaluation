@@ -29,8 +29,8 @@
  *      一次抖动就让一整个候选落 `failed`（还要人工重跑）是不划算的。重试**只覆盖瞬时面**
  *      （见 `RETRYABLE_CODES`），`AUTH_FAILED` / `CONFLICT` 与「已中止」一次都不重试。
  *  8. **思考强度只有一张协议表**：`reasoningFields` 是文本侧**唯一**的落点，
- *      且 `buildBody` 的两个分支都要展开它；未指定 = 不下发任何强度键（听网关的缺省，**不是**关闭，
- *      也**不等强**于智能体侧 `EvalCandidate.effort` 的「走适配器缺省」），关闭档 `EFFORT_OFF` =
+ *      且 `buildBody` 的两个分支都要展开它；未指定 = 不下发任何强度键（听网关的缺省，**不是**关闭）——
+ *      与智能体侧同一口径（那边未选时适配器也省掉厂商的强度字段），关闭档 `EFFORT_OFF` =
  *      Responses 的 `reasoning: { effort: 'none' }` / Messages 的 `thinking: { type: 'disabled' }`。
  */
 import { EFFORT_OFF, ServiceError, type ProtocolType } from '@aieval/contracts';
@@ -224,9 +224,8 @@ function hostOf(url: string): string {
  *     （[使用 Anthropic API](https://api-docs.deepseek.com/zh-cn/guides/anthropic_api)，
  *     `thinking.budget_tokens` 被上游忽略）。
  * **未指定 = 不下发任何强度键**（把决定权交给网关的缺省，不是关闭）；关闭档要我们自己说。
- * ⚠️ 这与 `EvalCandidate.effort`（智能体侧）的口径**不等强，不要互相引用**：那边「未选」= 走该家适配器
- * 自己的缺省（dsh 会落到 `high`，见 `contracts/src/run.ts` 的 `EvalCandidate.effort`），是**我们这一侧**
- * 做的决定；这边是**不下发**、由网关定。同一个「未指定」在两条通路上可以不落到同一个强度。
+ * 与智能体侧 `EvalCandidate.effort` 同一条口径：那边未选时各适配器也把厂商的强度字段整个省掉，
+ * 实际档位同样由厂商 / 模型默认决定。
  * ⚠️ 另一条边界（**原样下发，不做本地归一**）：普通档照发——`minimal` / `xhigh` / `ultra` 这些非规范档名照发，
  * 由网关按它自己的映射表折。本地归一要么把档位信息丢掉、要么把网关的映射表抄第二份（抄第二份必然漂移）。
  *

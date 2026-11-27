@@ -170,9 +170,9 @@ export interface DshHarnessOptions {
   initializeTimeoutMs?: number;
   /**
    * 思考强度（`DeepSeekHarnessOptions.reasoningEffort`，值域由适配器插件定：`off/low/high/max`）。
-   * 本仓按供应商声明的档位名原样透传。
-   * ⚠️ **不给 ≠ 沿用模型默认**：实测「不给」落到 `reasoning:{effort:'none'}`，
-   * 也就是**显式关闭**。缺省档由适配器显式给（`DSH_DEFAULT_EFFORT`），关闭只有显式 `off` 才发生。
+   * 本仓按供应商声明的档位名原样透传；**未选时整个键不出现**——SDK 在 `undefined` 时
+   * 不把这一格放进 initialize，模型默认因此保留（SDK README 原文
+   * "an omitted effort preserves the model's default"）。关闭只有显式 `off` 才发生。
    * ⚠️ 这一格 dsh 侧是**硬校验**的（不支持的档位报 `UNSUPPORTED_REASONING_EFFORT`）。
    */
   reasoningEffort?: string;

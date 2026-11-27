@@ -310,8 +310,8 @@ export interface AgentRunInput {
    * 要求的思考强度（可选）。**为什么放这里而不是 route**：route 是**连接事实**
    * （协议 / 地址 / 密钥 / 模型名 / 窗口），而强度是**请求参数**——它与 `permission` 同类，
    * 且它的值域由本次运行选的智能体决定，与连接无关。
-   * **未选 ≠ 关闭**：未选表示「不指定」——dsh 的适配器给缺省档 `high`，
-   * claude / codex 不传、由厂商推断；要关闭必须显式写 `EFFORT_OFF`（契约里的统一档名）。
+   * **未选 = 不指定**：各适配器把厂商的强度字段**整个省掉**（不是传 `undefined` 占位，也不是
+   * 替厂商补一个缺省档），由厂商 / 模型默认决定；要关闭必须显式写 `EFFORT_OFF`（契约里的统一档名）。
    * 能不能收由创建时的本次运行校验保证（D10）。
    */
   effort?: string;
@@ -623,14 +623,6 @@ export interface AgentProviderMetadata {
    * dsh = `llm-deepseek` 的 `reasoningEffort` schema（只认四档）。
    */
   reasoningEfforts: readonly string[];
-  /**
-   * 该家「**未选档位**时实际会用的档」（可选）。只有 dsh 声明它（`DSH_DEFAULT_EFFORT`）——
-   * 它的「未选」会真的落到一个具体档上；claude / codex 不声明（未选由厂商推断，我们无从预知）。
-   *
-   * 为什么需要这一格：API 侧要拦「未选 + 该模型不支持那个缺省档」这种组合，否则要跑到
-   * dsh 的硬校验处才失败（`UNSUPPORTED_REASONING_EFFORT`，症状离真因很远）。
-   */
-  defaultEffort?: string;
 }
 
 /** 一次运行的接口是函数而非类实例：编排层只按 kind 解析并调用 */

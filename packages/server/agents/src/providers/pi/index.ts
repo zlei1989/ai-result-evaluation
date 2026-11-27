@@ -9,8 +9,8 @@
  *   · `subagent` 是 **`yes` / `wire`**：派发能力整条来自白名单装载的扩展
  *     `@tintinweb/pi-subagents`（`additionalExtensionPaths`），子任务的身份 / 状态 / 用量经
  *     扩展事件总线到达——取数路径、每个本次运行隔离与已知代价写在 `subagents.ts` 的文件头；
- *   · `defaultEffort: 'medium'`：pi 的「未选档位」会**真的**落到一个具体档
- *     （`DEFAULT_THINKING_LEVEL`），声明它，API 侧才能拦「未选 + 该模型不支持这个缺省档」。
+ *   · **未选档位 ⇒ 不传 `thinkingLevel`**：这一格整个不出现，由 pi 按续接会话 / 设置 /
+ *     模型缺省自行解析（`DEFAULT_THINKING_LEVEL` 是它自己的缺省，不是我方声明）。
  *
  * 一处实现现状（写给读代码的人，不是待办清单）：事件投影在 `providers/pi/events.ts`（运行级事件、
  * 计量、轮次、失败与结束信号），厂商载荷 → 统一消息在 `providers/pi/message.ts`，请求侧取证在
@@ -81,12 +81,11 @@ const logger = createLogger('agents/pi');
 export const PI_SKILLS_RELATIVE_PATH = 'skills';
 
 /**
- * 未选档位时 pi 实际会用的思考档。
+ * pi 自己的缺省思考档（`core/defaults.js` 的 `DEFAULT_THINKING_LEVEL`），不是本仓选的。
  *
- * 值来自 pi 自己的缺省（`core/defaults.js` 的 `DEFAULT_THINKING_LEVEL`），不是本仓选的；
- * 声明的意义是让 API 侧能提前拦「未选 + 上游模型不支持 `medium`」这种组合，而不是等运行时
- * 被 clamp（模型不支持时 pi 会把它夹到相邻档，这一层是 `notes` 里那句「会被静默夹档」）。
- * 它同时是 `piThinkingLevel` 的兜底值——声明里的「未选会落到哪一档」与实际发出去的那一档是同一份。
+ * 它只服务一条防御性路径：调用方显式给了**域外**档名时，`piThinkingLevel` 用它兜底
+ * （厂商对认不出的串会静默升降档，见下面那个函数的注释）。**未选档位不吃这一格**——
+ * 那时 `thinkingLevel` 整个不传，由 pi 自己解析。
  */
 export const PI_DEFAULT_EFFORT = 'medium';
 
@@ -99,20 +98,22 @@ export const PI_DEFAULT_EFFORT = 'medium';
  *   · `max` 走模型上那条显式映射（见 `PI_THINKING_LEVEL_MAP`），anthropic 侧按 `high` 的预算下发；
  *   · 域外值（`xhigh` 或任何认不出的串）**落到缺省档**，原因见下面那一段。
  *
- * 未选（`undefined`）与显式选了 `medium` 在这一层是同一个值：本仓「未选 ≠ 关闭」，
- * 「未选 = 本家的缺省档」，而那一档必须与 metadata 的 `defaultEffort` 逐字一致。
+ * **未选（`undefined`）⇒ 返回 `undefined`**：调用方据此把 `thinkingLevel` 整个省掉，
+ * 让 pi 按续接会话 / 设置 / 模型缺省自己解析。本仓不替它选一个档（用户口径：
+ * 没选就不要下发强度入参）。
  *
  * **域外值为什么必须自己收口**：厂商对认不出的档名**不报错**，而是静默夹到另一档——真机出站请求
  * （本地假网关捕获的请求体）逐条实测：
  *   · `xhigh` ⇒ openai wire `reasoning: { effort: 'max' }`（**升档**）；
  *   · 任意认不出的串 ⇒ openai wire `reasoning: { effort: 'none' }`（等于关闭）、anthropic wire
  *     `thinking: { type: 'disabled' }`（也是关闭）。
- * 三种落法都不是调用方给的那一档，而这条路上一个字都不报 ⇒ 本层把域外值换成**声明过**的缺省档，
- * 并在调用点落一条点名 WARN（见 `startPi` 里那一处）。产品路径到不了这里（本次运行池按
- * `intersectEfforts` 收窄过），但批量入口与评测脚本能把 `effort` 直接交给本层。
+ * 三种落法都不是调用方给的那一档，而这条路上一个字都不报 ⇒ 本层把域外值换成 pi 自己的缺省档
+ * （`PI_DEFAULT_EFFORT`），并在调用点落一条点名 WARN（见 `startPi` 里那一处）。产品路径到不了这里
+ * （本次运行池按 `intersectEfforts` 收窄过），但批量入口与评测脚本能把 `effort` 直接交给本层。
  */
-export function piThinkingLevel(effort: string | undefined): string {
-  return effort === undefined || !PI_REASONING_EFFORTS.includes(effort) ? PI_DEFAULT_EFFORT : effort;
+export function piThinkingLevel(effort: string | undefined): string | undefined {
+  if (effort === undefined) return undefined;
+  return PI_REASONING_EFFORTS.includes(effort) ? effort : PI_DEFAULT_EFFORT;
 }
 
 /**
@@ -860,9 +861,9 @@ async function startPi(context: TurnContext): Promise<TurnStart> {
    * 设置仍然全走内存（`SettingsManager.inMemory`）：它不含任何要跨进程带走的东西。
    */
   /**
-   * 域外档位**点名**：`piThinkingLevel` 会把它换成缺省档（厂商自己会静默夹到另一档，见那个函数的
-   * 注释），这里把「收到了什么、用了什么」写成一句可搜的话——没有这一句，一次批量入口传错档名
-   * 只会表现为「本次运行好像比预期慢 / 好像没思考」，没有任何线索指向入参。
+   * 域外档位**点名**：`piThinkingLevel` 会把它换成 pi 自己的缺省档（厂商自己会静默夹到另一档，
+   * 见那个函数的注释），这里把「收到了什么、用了什么」写成一句可搜的话——没有这一句，一次批量
+   * 入口传错档名只会表现为「本次运行好像比预期慢 / 好像没思考」，没有任何线索指向入参。
    */
   if (input.effort !== undefined && !PI_REASONING_EFFORTS.includes(input.effort)) {
     logger.warn('pi 收到域外的思考档位：本家收不了它，改用缺省档（厂商会静默夹到另一档，故不能沉默）', {
@@ -871,13 +872,15 @@ async function startPi(context: TurnContext): Promise<TurnStart> {
       domain: PI_REASONING_EFFORTS,
     });
   }
+  const thinkingLevel = piThinkingLevel(input.effort);
   const { session } = await sdk.createAgentSession({
     cwd: input.cwd,
     agentDir: input.configHome,
     modelRuntime: runtime,
     model,
-    // 本仓档位落到会话上（换算规则、域外值与地雷见 `piThinkingLevel`）
-    thinkingLevel: piThinkingLevel(input.effort),
+    // 本仓档位落到会话上（换算规则、域外值与地雷见 `piThinkingLevel`）；
+    // **未选就整个键都不给**：由 pi 按会话 / 设置 / 模型缺省自己解析，不是传 `undefined` 占位。
+    ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
     settingsManager: sdk.SettingsManager.inMemory({
       /**
        * 模型请求失败后的重试次数（设置页「基础」→「模型调用重试」）：四家对齐的那一格。
@@ -1492,8 +1495,6 @@ export const piProvider: AgentProvider = {
      * `max`（静默升档）、认不出的串更是落到「关闭」那一档，两种都不是用户点的那一档。
      */
     reasoningEfforts: PI_REASONING_EFFORTS,
-    // 未选档位时真的会落到 `medium`（见 `PI_DEFAULT_EFFORT`）
-    defaultEffort: PI_DEFAULT_EFFORT,
   },
   /** 运行骨架：装配与凭据投射在 `startPi`，事件归一见本文件头 */
   async run(input: AgentRunInput): Promise<AgentRunResult> {

@@ -65,8 +65,7 @@ export interface AgentModelOption {
   /**
    * 该组合**可选**的思考强度档位（规则在 contracts 的 `intersectEfforts` 里）：
    * 上游声明过 ⇒ 交集，再**并上关闭档** `EFFORT_OFF`（关闭不受交集裁剪）；上游**没声明** ⇒
-   * 该家**完整档位域**。缺省 = 一个档位都没有（界面只给「未指定」，见 `run-create-panel.tsx` 的
-   * `effortPlaceholder`）——只有该家档位域为空时才会。
+   * 该家**完整档位域**。缺省 = 一个档位都没有（界面只给「未指定」）——只有该家档位域为空时才会。
    * 为什么在投影时求交（而不是把上游档位原样给界面）：dsh 侧对不支持的档位是**硬报错**，
    * 原样列等于让人选完到运行时才炸；而「就近取整」是静默改语义。
    */
@@ -91,14 +90,6 @@ export interface AgentOptionGroup {
   cancelMidTurn: boolean;
   /** 该智能体能收的思考强度档位（注册表元数据）；界面用它解释「为什么只有这几档」 */
   efforts: readonly string[];
-  /**
-   * 「未选档位」时该家**实际会用的档**（注册表元数据 `metadata.defaultEffort`）。
-   *
-   * 缺省 = 这家不声明（claude / codex 不传档位、由厂商推断）。界面用它拼创建表单「思考强度」的
-   * 占位符（「未指定（DeepSeek Harness 用 high）」）——那一格说的正是「你没选，但它会落到哪」，
-   * 而只有注册表知道这件事：UI 里写死一句就是第二份真源（厂商名与档位任一改了都会静默说错）。
-   */
-  defaultEffort?: string;
   /**
    * **消息能力声明**。
    *
@@ -198,28 +189,26 @@ export function resolveRunCandidates(
       );
     }
     // 强度校验（第二道闸）：表单只列候选，这里拦的是**绕过表单直接打接口**。
-    // **未选也要校验**——dsh 的「未选」会真的落到缺省档（`metadata.defaultEffort`），
-    // 那个档不在候选里时必须**建候选就拒**，否则要跑到 dsh 的硬校验处才失败
-    // （`UNSUPPORTED_REASONING_EFFORT`，症状离真因很远）。
-    const allowed = intersectEfforts(model, metadata.reasoningEfforts, metadata.reasoningEfforts) ?? [];
-    const declared = candidate.effort ?? metadata.defaultEffort;
-    if (declared !== undefined && !allowed.includes(declared)) {
-      const implicit = candidate.effort === undefined ? `（未选档位时 ${displayName} 会用 ${declared}）` : '';
-      throw new ServiceError(
-        'INVALID_QUERY',
-        `${displayName} 不能按 ${declared} 跑 ${candidate.modelId}${implicit}：该模型支持的档位是 ` +
-          `${model.supportedEfforts?.join(' / ') ?? '（上游未声明）'}，${displayName} 能收的是 ` +
-          `${metadata.reasoningEfforts.join(' / ')}，可选的是 ${allowed.join(' / ') || '（只有默认）'}` +
-          `（其中 ${EFFORT_OFF} = 显式关闭思考）`,
-        {
-          context: {
-            effort: declared,
-            explicit: candidate.effort !== undefined,
-            modelSupported: model.supportedEfforts,
-            agentSupported: metadata.reasoningEfforts,
+    // **只有显式选过才校验**：未选 = 各适配器一个强度键都不下发（由厂商 / 模型默认决定），
+    // 拿任何预设档来拦都是替用户做了他没做的决定；这一道只拦「说了某个档、该档不可用」。
+    if (candidate.effort !== undefined) {
+      const allowed = intersectEfforts(model, metadata.reasoningEfforts, metadata.reasoningEfforts) ?? [];
+      if (!allowed.includes(candidate.effort)) {
+        throw new ServiceError(
+          'INVALID_QUERY',
+          `${displayName} 不能按 ${candidate.effort} 跑 ${candidate.modelId}：该模型支持的档位是 ` +
+            `${model.supportedEfforts?.join(' / ') ?? '（上游未声明）'}，${displayName} 能收的是 ` +
+            `${metadata.reasoningEfforts.join(' / ')}，可选的是 ${allowed.join(' / ') || '（只有未指定）'}` +
+            `（其中 ${EFFORT_OFF} = 显式关闭思考）`,
+          {
+            context: {
+              effort: candidate.effort,
+              modelSupported: model.supportedEfforts,
+              agentSupported: metadata.reasoningEfforts,
+            },
           },
-        },
-      );
+        );
+      }
     }
     return {
       ...(candidate.id === undefined ? {} : { id: candidate.id }),
@@ -488,8 +477,6 @@ export function listAgentModelOptions(): AgentOptionGroup[] {
       usage: metadata.capability.usage,
       cancelMidTurn: metadata.capability.cancelMidTurn,
       efforts: metadata.reasoningEfforts,
-      // 「未选」时真正落到的那一档：按「有意义才出现」投影（不声明这一格的家由厂商推断默认档）
-      ...(metadata.defaultEffort === undefined ? {} : { defaultEffort: metadata.defaultEffort }),
       // 能力声明**逐格原样透出**（含每格自己的 source / reason 与 notes）：api 不做任何裁剪，
       // 裁一格就等于替厂商重写一句「为什么没有」（见 `AgentOptionGroup.messageCapability`）
       messageCapability: metadata.messageCapability,

@@ -21,11 +21,12 @@ describe('pi 的档位域与域外值', () => {
    * 变成 `reasoning.effort: "max"`（升档），anthropic wire 上认不出的串变成
    * `thinking: { type: "disabled" }`（**关闭**）——两个方向都不是调用方给的那一档。
    */
-  it('域外值（xhigh / 认不出的串）⇒ 缺省档；域内值逐字直传', () => {
+  it('域外值（xhigh / 认不出的串）⇒ pi 自己的缺省档；未选 ⇒ 不传；域内值逐字直传', () => {
     expect(piThinkingLevel('xhigh')).toBe(PI_DEFAULT_EFFORT);
     expect(piThinkingLevel('bogus')).toBe(PI_DEFAULT_EFFORT);
     expect(piThinkingLevel('')).toBe(PI_DEFAULT_EFFORT);
-    expect(piThinkingLevel(undefined)).toBe(PI_DEFAULT_EFFORT);
+    // 未选不是「落到某一档」：调用方据此把 `thinkingLevel` 整个省掉，由 pi 自己解析
+    expect(piThinkingLevel(undefined)).toBeUndefined();
     for (const effort of PI_REASONING_EFFORTS) expect(piThinkingLevel(effort)).toBe(effort);
     // metadata 那一格与这里的判据同源（两处各写一份就是「声明收、实际不收」的缺口）
     expect(piProvider.metadata.reasoningEfforts).toEqual(PI_REASONING_EFFORTS);
@@ -103,13 +104,17 @@ describe('pi 的档位映射（openai wire 的请求体）', () => {
     }
   }, 120_000);
 
-  it('未选档位：实际发出去的就是声明的缺省档', async () => {
+  /**
+   * 未选档位：**本层一个 `thinkingLevel` 都不传**（守卫在 `index.test.ts` 的
+   * `Object.hasOwn` 用例），出站档位由 pi 自己的缺省决定——当前 `medium`。
+   * 这条读的是**厂商行为**，不是我方声明：pi 改了缺省，这里会跟着变，那正是「没人替它选值」。
+   */
+  it('未选档位：出站档位由 pi 自己的缺省决定（当前 medium）', async () => {
     const seen: CapturedPiRequest[] = [];
     const gateway = await startPiGateway(seen);
     try {
       const { body } = await runPiCandidate(seen, gateway.port, { protocolType: 'openai' });
       expect(reasoningEffortOf(body)).toBe(PI_DEFAULT_EFFORT);
-      expect(piProvider.metadata.defaultEffort).toBe(PI_DEFAULT_EFFORT);
     } finally {
       gateway.server.close();
     }

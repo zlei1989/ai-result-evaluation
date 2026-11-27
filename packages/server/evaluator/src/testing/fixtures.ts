@@ -992,8 +992,6 @@ const FAKE_PROVIDER_METADATA = {
     // 推理证据需求同真值：只有 codex 的思考全文与工具结果正文只在 messages.jsonl 里，
     // 编排层据它决定「执行过程记录」证据要不要多拼一份消息账本
     needsMessagesForReasoningEvidence: false,
-    // `defaultEffort` 同真值：只有声明了「未选时真的会落到某个档」的家才有
-    // （API 侧要用它拦「未选 + 模型不支持缺省档」）
   },
   codex: {
     protocolTypes: ['openai'],
@@ -1027,7 +1025,6 @@ const FAKE_PROVIDER_METADATA = {
     messageCapability: FAKE_MESSAGE_CAPABILITY,
     turnInjection: fakeTurnInjection(FAKE_RESUME_CELLS.dsh),
     needsMessagesForReasoningEvidence: false,
-    defaultEffort: 'high',
   },
   oc: {
     // 两条 wire 都能收（host 配置的 models.providers.aieval.api 由协议决定）
@@ -1063,7 +1060,6 @@ const FAKE_PROVIDER_METADATA = {
     messageCapability: FAKE_MESSAGE_CAPABILITY,
     turnInjection: fakeTurnInjection(FAKE_RESUME_CELLS.pi),
     needsMessagesForReasoningEvidence: false,
-    defaultEffort: 'medium',
   },
 } satisfies Record<AgentKind, AgentProviderMetadata>;
 

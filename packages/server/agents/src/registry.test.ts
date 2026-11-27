@@ -4,7 +4,7 @@
  * 元数据那条是**回归网**（候选池按协议过滤）：表单读的是这里，不是另一份独立的对应关系表，
  * 所以任何一格改动（哪怕只是 usage 从 false 翻成 true）都必须与 provider 实现同一次提交里改掉期望。
  */
-import { AGENT_KINDS, EFFORT_OFF, ProtocolTypeSchema } from '@aieval/contracts';
+import { AGENT_KINDS, ProtocolTypeSchema } from '@aieval/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CLAUDE_PACKAGE_NAME } from './providers/cc/sdk';
 import { createFakeAppServer } from './providers/codex/appserver-fixtures';
@@ -248,11 +248,8 @@ const EXPECTED_METADATA: Record<AgentKind, ExpectedMetadata> = {
       },
       notes: [],
     },
-    // 档位域来自 llm-deepseek 的 `reasoningEffort` schema（只有四档：没有 medium / xhigh）
+    // 档位域来自适配器 overlay 的 `DSH_REASONING_WIRE`（只有四档：没有 medium / xhigh）
     reasoningEfforts: ['off', 'low', 'high', 'max'],
-    // dsh 的「未选」会真的落到一个具体档上 ⇒ 它必须声明 `defaultEffort`（另两家由厂商推断，
-    // 不声明）；这一格同时是 API 侧「未选也校验」的判据，值由 `DSH_DEFAULT_EFFORT` 给出
-    defaultEffort: 'high',
   },
   pi: {
     // 两条 wire 都能收（in-process SDK 自注册 provider，协议决定 wire）：
@@ -291,10 +288,8 @@ const EXPECTED_METADATA: Record<AgentKind, ExpectedMetadata> = {
     // 档位域来自 pi 的 `ThinkingLevel` 去掉 `xhigh`：它在 pi 那边没有内建映射，会被静默夹到
     // `high`（有 `max` 的映射时则往上夹到 `max`）⇒ 收它就等于允许静默升降档。
     // `max` 进档位域的前提是模型定义上有 `thinkingLevelMap: { max: 'max' }`（那一条在适配器里）。
-    // `off` 也进（本仓统一档名：未选 ≠ 关闭，关闭只能显式选）。
+    // `off` 也进（本仓统一档名：未选 = 不指定，关闭只能显式选）。
     reasoningEfforts: ['off', 'minimal', 'low', 'medium', 'high', 'max'],
-    // pi 的「未选」会真的落到一个具体档（`DEFAULT_THINKING_LEVEL` = medium）⇒ 必须声明
-    defaultEffort: 'medium',
   },
   oc: {
     // 两条 wire 都能收（host 配置的 `models.providers.aieval.api` 由协议决定）
@@ -476,7 +471,7 @@ describe('元数据投影（回归网）', () => {
    * 档位域必须**显式声明**。
    *
    * 为什么要有这一条：候选池给用户列的强度选项 = 上游档位 ∩ 这一格（D10），而交集为空时界面只给
-   * 「默认」—— 缺了这一格，用户会看到一个「只有默认」的下拉，而没有任何地方说得出为什么。
+   * 「未指定」—— 缺了这一格，用户会看到一个没有档位可选的下拉，而没有任何地方说得出为什么。
    * 与 `structuredOutput` 同一条口径：**能力只有一个查询点**，不许靠默认值蒙混。
    */
   it('每家都显式声明 reasoningEfforts（交集规则靠它，缺一格就是静默少一批档位）', () => {
@@ -485,23 +480,6 @@ describe('元数据投影（回归网）', () => {
     }
   });
 
-  /**
-   * `defaultEffort`（可选）必须落在自家档位域里、且**不是关闭档**。
-   *
-   * 为什么要有这一条：API 侧用它拦「未选档位 + 上游模型不支持那个缺省档」的组合（`runs.ts` 的
-   * `resolveRunCandidates`）——它不是展示用的，而是**校验判据**。写歪一格的后果分两种，都很隐蔽：
-   *   · 不在自家档位域里 ⇒ 未选一定被判成「不支持」，用户看到「未选也跑不了」而无从理解；
-   *   · 写成关闭档 ⇒ 用户什么都没选却把思考**关掉**了，正是「未选 ≠ 关闭」要消灭的事情。
-   * 可选是因为 claude / codex 的「未选」由厂商推断、我们无从预知，故它们不声明（不是漏写）。
-   */
-  it('声明了 defaultEffort 的家：该值必须在自己的档位域里，且不是关闭档', () => {
-    for (const kind of AGENT_KINDS) {
-      const { metadata } = getProvider(kind);
-      if (metadata.defaultEffort === undefined) continue;
-      expect(metadata.reasoningEfforts).toContain(metadata.defaultEffort);
-      expect(metadata.defaultEffort).not.toBe(EFFORT_OFF);
-    }
-  });
 });
 
 describe('getProvider', () => {

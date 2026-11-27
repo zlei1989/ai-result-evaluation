@@ -202,9 +202,11 @@ metadata: {
   interaction: InteractionCapability,          // 交互面能力：这一家能不能被模型问、提问工具是谁提供的、不能时为什么
   timing: { runScale: 'seconds' | 'minutes', notes: readonly string[] },   // 耗时量级（真机等待预算按它派生）
   reasoningEfforts: readonly string[],         // 该家能表达的思考强度档位（完整值域，必填）
-  defaultEffort?: string,                      // 「未选档位」时实际会用的档（只有 dsh 声明）
 }
 ```
+
+- `reasoningEfforts` 是**能力域**，不是缺省档：`AgentRunInput.effort` 未给时各适配器
+  **省掉**厂商强度字段（不是传 `undefined`），由厂商 / 模型默认决定；要关闭必须显式 `EFFORT_OFF`。
 
 - **`protocolTypes` 是模型候选池过滤的数据源**，不要另写一份「智能体 ↔ 协议」的对应关系表：
   填错会让表单列出**不兼容的**网关（选完到运行时才失败）。

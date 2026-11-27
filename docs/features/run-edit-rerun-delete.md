@@ -51,7 +51,7 @@
 | 编辑动作 | 候选快照 | 该候选的磁盘产物 |
 |---|---|---|
 | 只改执行模式 / 只改「使用智能体评分」/ 只改备注 | **一行都不动** | 不动 |
-| 改某个候选的 agent / 模型 / 强度 | 该候选**原地重置**：`status → 'pending'`、`baselineCommit → ''`、`tokens / turns / durationMs / diff / score / error → null`、`attempts → 0`、`effort` 按新值重建（缺省即不写键——界面从此显示「默认」档） | 不动（重跑时既有机制清：`prepareCandidateWorkspace` 清 `workspace/`、`.agenthome/`、`.judgehome/`） |
+| 改某个候选的 agent / 模型 / 强度 | 该候选**原地重置**：`status → 'pending'`、`baselineCommit → ''`、`tokens / turns / durationMs / diff / score / error → null`、`attempts → 0`、`effort` 按新值重建（缺省即不写键——界面从此显示「未指定」） | 不动（重跑时既有机制清：`prepareCandidateWorkspace` 清 `workspace/`、`.agenthome/`、`.judgehome/`） |
 | 新增一行 | 新 `candidateId`（`randomUUID`）+ `branch = test/{candidateId}` + `workspacePath` 按 `run.workspaceBase` 现算；`providerName` / `baseUrl` 由服务端快照 | 无（首次 prepare 时建） |
 | 删掉一行 | 从快照移除 | **不动**（孤儿目录留给整轮删除时回收） |
 | 换来用例 | 重取七格快照（`caseId` + 标题 / `repoPath` / `repoBranch` / `commitHash` / `rubric` / `includeSteps`）+ **所有行**按「原地重置」处理 | 同上 |

@@ -229,16 +229,6 @@ export interface AgentOptionGroup {
    */
   efforts: readonly string[];
   /**
-   * 「未选档位」时该家**实际会用的档**（服务端来自 agents 注册表的 `metadata.defaultEffort`）；
-   * 缺省 = 这家不声明（由厂商推断默认档）。
-   *
-   * 谁在用它：创建表单「思考强度」的占位符——那句「未指定（DeepSeek Harness 用 high）」里的
-   * 厂商名与档位**都由这一格拼出来**，UI 不再写死（写死就是第二份真源：厂商名或缺省档改了，
-   * 占位符仍会静默说错）。同 `efforts` 那条：这一格漏声明时 tsc 与测试都不会响，界面只是
-   * 静默退回一句泛化的「未指定」——故路由测试按「有意义才出现」把它钉在键集合里。
-   */
-  defaultEffort?: string;
-  /**
    * 消息能力声明：五格各带 `source` / `reason`，外加 `notes`。
    *
    * **逐格原样来自服务端**（api 从 agents 注册表元数据透出）。数据层不许裁剪、也不许在这一层
@@ -617,7 +607,6 @@ export function useRunModelOptions(): {
   options: AgentOptionGroup[] | undefined;
   optionsFor: (agentKind: AgentKind) => AgentModelOption[];
   capabilityOf: (agentKind: AgentKind) => { usage: boolean; cancelMidTurn: boolean };
-  defaultEffortOf: (agentKind: AgentKind) => string | undefined;
   messageCapabilityOf: (agentKind: AgentKind) => MessageCapability | null;
   turnInjectionOf: (agentKind: AgentKind) => TurnInjectionCapability | null;
   isLoading: boolean;
@@ -666,17 +655,5 @@ export function useRunModelOptions(): {
     [byKind],
   );
 
-  /**
-   * 「未选档位」时该家实际会用的档；`undefined` = 这家不声明（由厂商推断）或元数据还没到。
-   *
-   * 与 `capabilityOf` 的乐观默认值**刻意相反**：那两格猜错只是多给一个按钮，而这一格是
-   * 界面**说出口的一句话**（「未指定（DeepSeek Harness 用 high）」）——猜一个档出来就是
-   * 替厂商承诺，拿不到时界面宁可只说「未指定」（缺一句事实好过编一句）。
-   */
-  const defaultEffortOf = useCallback(
-    (agentKind: AgentKind): string | undefined => byKind.get(agentKind)?.defaultEffort,
-    [byKind],
-  );
-
-  return { options: data, optionsFor, capabilityOf, defaultEffortOf, messageCapabilityOf, turnInjectionOf, isLoading, error };
+  return { options: data, optionsFor, capabilityOf, messageCapabilityOf, turnInjectionOf, isLoading, error };
 }

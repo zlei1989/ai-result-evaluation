@@ -88,7 +88,7 @@ export interface AgentJudgeInput {
   /**
    * 这一次评分要求的思考强度（来自 `settings.defaultJudge.effort`，由调用方读配置后传进来）。
    * 与候选侧的 `AgentRunInput.effort` 同一条口径：**请求参数**，不是连接事实（`TextRoute` 上没有它）；
-   * 未指定 = 这一格不存在，由该家适配器自己兜底（dsh 会落到它的缺省档，见 `DSH_DEFAULT_EFFORT`）。
+   * 未指定 = 这一格不存在：适配器会把厂商的强度字段整个省掉，由厂商 / 模型默认决定。
    * 为什么是入参：本模块今天是纯入参的（不读配置、不碰落盘），读点只有 `resolveJudgeEffort()` 一个。
    */
   judgeEffort?: string;
@@ -311,8 +311,8 @@ export async function judgeCandidateByAgent(input: AgentJudgeInput): Promise<Sco
     judgeModelId: input.route.modelId,
     judgeAgentKind: input.kind,
     // 记账口径与上面那一格同源（两条通路各自表一次态）：记**调用方要求的**强度，
-    // 不记「适配器实际跑在哪个档」——三家对「未指定」的处置不同（dsh 落到自己的 `high`、
-    // claude / codex 由厂商推断），这类差异无法在结果里如实表达，`null` 只说明我们没要求。
+    // 不记「适配器实际跑在哪个档」——未指定时各适配器都不下发强度字段，实际档位由厂商 / 模型
+    // 默认决定，无法在结果里如实表达；`null` 只说明我们没要求。
     judgeEffort: input.judgeEffort ?? null,
     // 记账口径（A1）：记**骨架算的** `applied`，不记「我们传没传 schema」。调用方现在总是传
     // （表达「我想要」），能不能给由 `runTurn` 按 `hooks.capability.structuredOutput` 决定

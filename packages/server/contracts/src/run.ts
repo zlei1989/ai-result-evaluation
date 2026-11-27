@@ -374,8 +374,8 @@ export const EvalCandidateSchema = z.object({
    * 这个候选要求的思考强度。**可选**：老 `run.json` 没有这一格，必填会让 `listRuns()`
    * 静默跳过那一轮（与 `attempts` / `useAgentJudge` 同一条理由）。
    * 记的是**我们要求的**档位，不是**实际生效的**档位（cc 可能静默降档）。
-   * **未选 = 走该家适配器的缺省**（dsh 是 `high`；claude / codex 是不传、由厂商推断），
-   * **不是**「沿用厂商默认」也不是「关闭」；要关闭必须显式写 `EFFORT_OFF`（见 `./provider`）。
+   * **未选 = 不指定**：各适配器把厂商的强度字段整个省掉，由厂商 / 模型默认决定；
+   * **不是**「关闭」；要关闭必须显式写 `EFFORT_OFF`（见 `./provider`）。
    */
   effort: z.string().min(1).optional(),
   /**

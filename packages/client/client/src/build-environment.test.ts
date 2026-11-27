@@ -227,40 +227,11 @@ describe('buildAgentEnvironment：摘要与四组', () => {
   /**
    * 环境抽屉里「模型与思考强度」那一格的**未指定文案**。
    *
-   * 为什么这句话值一条用例：契约明说未选档位**不是**「沿用厂商默认档」（DSH 会落到自家缺省
-   * `high`，Claude Code / Codex 不传、由厂商推断），而这一格若写成「未指定（沿用厂商默认档）」
-   * 就是**与契约相反的读法**。文字错了不会有任何功能报错，只会让人按错误的口径去解释一次跑分
-   * （「没指定就是厂商默认嘛」），所以靶子必须是这串文案本身。
-   *
-   * 厂商名与档位**都不写死**（写死的话即使看的是别家的环境也会印「dsh 走 high」，且写的是 kind
-   * 缩写）⇒ 由 `defaultEffort` 入参 + `AGENT_LABELS` 拼，**不给就只说「未指定」**。
+   * 为什么这句话值一条用例：未选时各适配器一个强度键都不下发，实际档位由厂商 / 模型默认决定，
+   * 我们这边没有可承诺的具体档。这一格若写成「未指定（DSH 用 high）」就是替厂商承诺——
+   * 文字错了不会有任何功能报错，只会让人按错误的口径去解释一次跑分，所以靶子是这串文案本身。
    */
-  it('`effort` 没给且这一家声明了缺省档 ⇒ 写全名与该档，不是「沿用厂商默认」', () => {
-    const project = groupOf(
-      buildAgentEnvironment({
-        // 真值形状：ROW 是 cc，而**只有 dsh** 声明了缺省档 ⇒ 夹具按 dsh 那一家给
-        row: { ...ROW, agentKind: 'dsh', effort: undefined } as unknown as EvalCandidate,
-        workspaceBase: 'D:/tmp/runs/run-1',
-        events: [],
-        records: [],
-        defaultEffort: 'high',
-      }).groups,
-      'project',
-    );
-    const model = project.items.find((item) => item.id === 'project-model');
-    if (model?.present !== true) throw new Error('「模型与思考强度」应当在场');
-
-    expect(model.text).toContain('未指定（由该家适配器决定：DeepSeek Harness 走 high）');
-    // 阴性面：kind 缩写与「沿用厂商默认」的读法一个都不许留（否则同一格里有两种说法）
-    expect(model.text).not.toContain('dsh');
-    expect(model.text).not.toContain('沿用厂商默认');
-  });
-
-  /**
-   * 这一家**没声明**缺省档（Claude Code / Codex 由厂商推断，或元数据还没到）⇒ 只说「未指定」。
-   * 判据是**不许出现括号**：编一个档出来就是替那一家承诺（与创建表单占位符同一条口径）。
-   */
-  it('`effort` 没给且这一家没声明缺省档 ⇒ 只说「未指定」，不编一个档', () => {
+  it('`effort` 没给 ⇒ 只说「未指定」，不编一个档', () => {
     const project = groupOf(
       buildAgentEnvironment({
         row: { ...ROW, effort: undefined } as unknown as EvalCandidate,

@@ -922,29 +922,6 @@ describe('listAgentModelOptions', () => {
     }
   });
 
-  /**
-   * `defaultEffort`（「未选档位」时该家实际会用的档）也来自注册表，且按「有意义才出现」投影。
-   *
-   * 为什么值得钉：界面拿它拼创建表单的占位符（「未指定（DeepSeek Harness 用 high）」），
-   * 而 api 里值写死或改成填一个兜底档，**路由测试与组件测试都不会响**——症状是界面替某一家
-   * 承诺一个它根本没声明的缺省档（或反过来，DSH 那半句消失）。故这里逐家与注册表比对 +
-   * 把「没声明的家这一格**不存在**」也钉住（写成 `defaultEffort: undefined` 与不写是两件事：
-   * 前者在 JSON 里会被丢掉，但形状上仍是一次「我们声明了这一格」）。
-   */
-  it('defaultEffort 逐家等于注册表真值；没声明的家这一格**不存在**', () => {
-    for (const group of listAgentModelOptions()) {
-      const declared = getProvider(group.agentKind).metadata.defaultEffort;
-      if (declared === undefined) {
-        expect('defaultEffort' in group).toBe(false);
-      } else {
-        expect(group.defaultEffort).toBe(declared);
-      }
-    }
-    // 阳性面对照：今天有且只有 dsh 与 pi 声明它（全不声明时上面那个循环会静默全过）
-    // ——这两家的「未选」都会真的落到一个具体档上，另两家由厂商推断
-    const withDefault = listAgentModelOptions().filter((group) => group.defaultEffort !== undefined);
-    expect(withDefault.map((group) => group.agentKind)).toEqual(['dsh', 'pi']);
-  });
 });
 
 /**
@@ -1073,46 +1050,27 @@ describe('思考强度：候选池交集与创建校验', () => {
   });
 
   /**
-   * **未选也要校验**：dsh 的「未选」不是「什么都没要求」，
-   * 它会真的落到缺省档 `high` ⇒ 该档不在候选里时必须**建候选就拒**，否则要跑到 dsh 的硬校验处
-   * 才失败（`UNSUPPORTED_REASONING_EFFORT`，正是要避免的「症状离真因很远」）。
+   * **未选 ⇒ 不校验**：未选表示「一个强度键都不下发」，由厂商 / 模型默认决定 ⇒ 没有任何
+   * 预设档可以拿来拦它。靶子：把校验改回 `candidate.effort ?? 'high'` 之类「未选就补一个档」时，
+   * 这个只声明了 `low` 的模型会在创建期被拒——而实际运行时根本不发 `high`。
    */
-  it('未选档位也校验：dsh 的缺省档 high 不在候选里 ⇒ 建行即拒并点名', () => {
-    // dsh 的档位域是 off/low/high/max；上游只声明 low ⇒ 候选 = [off, low]，而未选时 dsh 会用 high
+  it('未选档位 ⇒ 不校验：dsh / cc 配上只声明 low 的模型也能建行，快照留空', () => {
     const provider = makeAnthropicProvider({
       models: [{ id: 'only-low', source: 'manual', supportedEfforts: ['low'] }],
     });
     seedConfig({ providers: [provider], cases: [makeCase()] });
 
-    const create = (): EvalRun =>
-      createRun({
+    for (const agentKind of ['dsh', 'cc'] as const) {
+      const run = createRun({
         caseId: 'c-1',
         executionMode: 'serial',
         useAgentJudge: false,
         askUser: false,
         injectMessages: false,
-        candidates: [{ agentKind: 'dsh', providerId: provider.id, modelId: 'only-low' }],
+        candidates: [{ agentKind, providerId: provider.id, modelId: 'only-low' }],
       });
-    expect(create).toThrow(ServiceError);
-    expect(create).toThrow(/未选档位时/);
-    expect(create).toThrow(/high/);
-  });
-
-  it('未选 + 该家没声明 defaultEffort（claude / codex）⇒ 不校验，快照里照样留空', () => {
-    const provider = makeAnthropicProvider({
-      models: [{ id: 'only-low', source: 'manual', supportedEfforts: ['low'] }],
-    });
-    seedConfig({ providers: [provider], cases: [makeCase()] });
-
-    const run = createRun({
-      caseId: 'c-1',
-      executionMode: 'serial',
-      useAgentJudge: false,
-      askUser: false,
-      injectMessages: false,
-      candidates: [{ agentKind: 'cc', providerId: provider.id, modelId: 'only-low' }],
-    });
-    expect(run.candidates[0]?.effort).toBeUndefined();
+      expect(run.candidates[0]?.effort).toBeUndefined();
+    }
   });
 });
 
@@ -1627,10 +1585,10 @@ describe('planRunUpdate', () => {
 
   /**
    * 强度是**这个候选的配置**，与 agent / 模型同级：编辑换掉被评对象时它必须跟着换。
-   * 两条面都要钉住——「新档位没写进去」（这个候选按旧档位跑）与「清回默认后旧键还留着」
-   * （界面显示默认、实际按旧档位跑）都是静默的错配，而 `...current` 的展开正好会犯第二种。
+   * 两条面都要钉住——「新档位没写进去」（这个候选按旧档位跑）与「清回未指定后旧键还留着」
+   * （界面显示未指定、实际按旧档位跑）都是静默的错配，而 `...current` 的展开正好会犯第二种。
    */
-  it('强度跟着行配置一起进重置后的快照：换档位写新值，清回默认不留旧键', () => {
+  it('强度跟着行配置一起进重置后的快照：换档位写新值，清回未指定不留旧键', () => {
     // 强度要落进快照，上游就得**声明**过档位（交集不为空才可选）：与上面「思考强度」那一组同一条口径。
     // 两个模型都声明同一组档位，于是这一次编辑里「换了模型」与「换了档位」同时发生。
     const provider = makeAnthropicProvider({

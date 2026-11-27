@@ -444,21 +444,13 @@ describe('GET /api/runs/model-options', () => {
     expect(res.status).toBe(200);
     expect(groups.map((group) => group.agentKind)).toEqual(['cc', 'codex', 'dsh', 'pi', 'oc']);
     // 键集合钉死：两侧（api / client）各声明过一次这个形状，谁偷偷加字段都会在这里失败。
-    // `efforts`（思考强度的档位域）是有意加的第六格。
-    // `messageCapability`（消息能力声明）是 ****api 加的第七格——
-    // 当时这处期望值没跟着补，于是它一直红到 收尾 fix 轮才补齐（本次顺手修，不是本线引入的格）。
-    // `defaultEffort`（未选档位时该家实际会用的档）是 ****加的第八格：界面拿它拼
-    // 创建表单的占位符，「未指定（DeepSeek Harness 用 high）」里的厂商名与档位都由它 + `AGENT_LABELS`
-    // 拼出来（此前那句写死在 UI 里，且写的是 kind 缩写 `dsh`）。
-    // ⚠️ 这一格按「有意义才出现」投影（与 `options` 里那三格同一条规则）⇒ 必须**两侧都钉**：
-    // 只钉 DSH 一侧的话，把投影改成「恒写这一格（不声明时写 undefined）」照样绿——而那一改会让
-    // claude / codex 的响应里多出一个恒为 `undefined` 的键，且 `JSON.stringify` 又会把它丢掉，
-    // 于是「有没有声明」这件事在两条通道上长得不一样。
-    //
-    // `turnInjection`（注入面声明：两档送话 + 四档撤回 + 续接）是新增的一格，与 `messageCapability`
-    // 并列：输入区能不能用、两颗操作按钮禁不禁用全靠它，而 api 一格都不许裁。它同样是**可选**的一组
+    // `efforts`（思考强度的档位域）是有意加的第六格；`messageCapability` 是第七格。
+    // `turnInjection`（注入面声明：两档送话 + 四档撤回 + 续接）与 `messageCapability` 并列：
+    // 输入区能不能用、两颗操作按钮禁不禁用全靠它，而 api 一格都不许裁。它同样是**可选**的一组
     // ⇒ 两侧都钉（缺席时这一格的键不存在）。
-    expect(Object.keys(groups[0] ?? {}).sort()).toEqual([
+    // 未选档位的「实际会落到哪」**不进这个形状**：各适配器未选时不下发强度字段，由厂商 / 模型
+    // 默认决定，没有可承诺的具体档。
+    const expectedGroupKeys = [
       'agentKind',
       'cancelMidTurn',
       'efforts',
@@ -467,25 +459,12 @@ describe('GET /api/runs/model-options', () => {
       'protocolTypes',
       'turnInjection',
       'usage',
-    ]);
-    const dsh = groups.find((group) => group.agentKind === 'dsh') as Record<string, unknown>;
-    expect(Object.keys(dsh).sort()).toEqual([
-      'agentKind',
-      'cancelMidTurn',
-      'defaultEffort',
-      'efforts',
-      'messageCapability',
-      'options',
-      'protocolTypes',
-      'turnInjection',
-      'usage',
-    ]);
-    // 值是注册表真值（今天 dsh 与 pi 两家声明它），且 cc 那一组**没有这一格**（不是空串 / undefined）
-    expect(dsh.defaultEffort).toBe('high');
-    expect('defaultEffort' in (groups[0] ?? {})).toBe(false);
-    // pi 声明了缺省档 ⇒ 它那一组必须带这一格（界面拿它拼「未指定（Pi Coding Agent 用 medium）」）
-    const pi = groups.find((group) => group.agentKind === 'pi') as Record<string, unknown>;
-    expect(pi.defaultEffort).toBe('medium');
+    ];
+    expect(Object.keys(groups[0] ?? {}).sort()).toEqual(expectedGroupKeys);
+    // 逐家都钉：可选组（`turnInjection`）今天五家都有，形状必须一致
+    for (const group of groups) {
+      expect(Object.keys(group).sort(), `${String(group.agentKind)} 的键集合`).toEqual(expectedGroupKeys);
+    }
 
     const claude = groups.find((group) => group.agentKind === 'cc') as { options: Array<{ modelId: string }> };
     const codex = groups.find((group) => group.agentKind === 'codex') as { options: Array<{ modelId: string }> };

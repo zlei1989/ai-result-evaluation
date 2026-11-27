@@ -375,7 +375,7 @@ function RunsPage(): ReactNode {
    * 不能把「还没读到设置」显示成「你没配」。
    */
   const { settings } = useSettings();
-  const { optionsFor, capabilityOf, defaultEffortOf, messageCapabilityOf, turnInjectionOf } = useRunModelOptions();
+  const { optionsFor, capabilityOf, messageCapabilityOf, turnInjectionOf } = useRunModelOptions();
   const { create, isCreating } = useCreateRun();
   const { update, isUpdating } = useUpdateRun();
   const { remove, isDeleting } = useDeleteRun();
@@ -621,10 +621,8 @@ function RunsPage(): ReactNode {
    * 而这里的「取数」是本进程内一次纯函数调用 ⇒ 按值给才是它该有的形态，
    * 点开即有内容，不必先闪一下「读取中」。`logSource` 里仍然保留那个口子，见那里的注释。
    */
-  // 「未选档位」时这个候选会落到哪一档（注册表元数据）：运行配置那一格照着它写，
-  // 界面里不写死厂商名与档位（见 `build-environment.ts` 的 `effortLine`）。
-  // 先取进常量：下面那个对象字面量里连着判两次同一个值，读的人得自己证「两次结果相同」。
-  const defaultEffort = logCandidate === undefined ? undefined : defaultEffortOf(logCandidate.agentKind);
+  // 运行配置那一格里的思考强度由 `build-environment.ts` 的 `effortLine` 写：
+  // 选过就照上游词汇原样写，未选只说「未指定」（未选时适配器不下发强度字段，界面不替厂商承诺）。
   const logEnvironment: Loadable<AgentEnvironment> | undefined = useMemo(
     () =>
       logCandidate === undefined
@@ -636,10 +634,9 @@ function RunsPage(): ReactNode {
             workspaceBase: run?.workspaceBase ?? '',
             events: stream.events,
             records: messages.records,
-            ...(defaultEffort === undefined ? {} : { defaultEffort }),
           }),
         },
-    [logCandidate, run?.workspaceBase, stream.events, messages.records, defaultEffort],
+    [logCandidate, run?.workspaceBase, stream.events, messages.records],
   );
 
   const logSourceRef = useMemo(
@@ -965,7 +962,6 @@ function RunsPage(): ReactNode {
         // 两个面板同此口径（与本页 `judgeAgentConfigured` 的「未知 ≠ 没配」同源）。
         cases={cases}
         modelOptionsFor={optionsFor}
-        defaultEffortOf={defaultEffortOf}
         judgeAgentConfigured={settings === undefined ? undefined : settings.defaultJudgeAgent !== null}
         saving={isCreating}
         onSubmit={(values) => void handleCreate(values)}
@@ -981,7 +977,6 @@ function RunsPage(): ReactNode {
         // 同上面那一处：`cases` 未知时原样传 undefined（直开 / 刷新编辑链接时它常比快照后到）
         cases={cases}
         modelOptionsFor={optionsFor}
-        defaultEffortOf={defaultEffortOf}
         judgeAgentConfigured={settings === undefined ? undefined : settings.defaultJudgeAgent !== null}
         saving={isUpdating}
         // **直接交函数，不写成 `(values) => void handleUpdate(values)`**：`void` 让箭头函数返回

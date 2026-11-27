@@ -1919,9 +1919,9 @@ async function runCandidateAttempt(runId: string, candidateId: string): Promise<
     // 而「工作区可写」那类档位默认关掉网络，会让「改完自己验一遍」根本发生不了。
     permission: 'full',
     prompt: testCase.taskPrompt,
-    // 强度按需带：候选上没选就**不加这个键** —— 三家的实际语义各不相同
-    // dsh 的适配器会给缺省档 `high`；claude / codex 不传、由厂商推断。
-    // 传一个 undefined 会让某些 SDK 自己拼参数时出错，所以「没选」在这里就是**没有这个键**。
+    // 强度按需带：候选上没选就**不加这个键**——各适配器随后会把厂商的强度字段整个省掉，
+    // 由厂商 / 模型默认决定；传一个 undefined 会让某些 SDK 自己拼参数时出错，
+    // 所以「没选」在这里就是**没有这个键**。
     ...(candidate.effort === undefined ? {} : { effort: candidate.effort }),
     route: {
       protocolType: providerRecord.protocolType,

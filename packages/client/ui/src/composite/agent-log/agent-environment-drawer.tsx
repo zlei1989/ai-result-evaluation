@@ -92,7 +92,7 @@ function summaryItems(summary: AgentEnvironment['summary']): { key: string; labe
      *
      * 为什么不由本件查 `AGENT_LABELS`：那一查就是 L0 持有「厂商 → 文案」的表
      * ——`agent-log-layering.test.ts` 的 (e) 条**当场红**，而那条纪律的理由是实的：
-     * 文案与厂商名的对应关系属于数据层（同 `facts.domain` / `effortPlaceholder`），
+     * 文案与厂商名的对应关系属于数据层（同 `facts.domain` / `build-environment.ts` 的 `effortLine`），
      * 组件只摆版 ⇒ 换一家、改一个显示名都不必动渲染件。
      */
     { key: 'agentLabel', label: '智能体', children: summary.agentLabel },

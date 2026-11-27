@@ -10,7 +10,7 @@
  * 事件构造数据一律照真机读数（`probe/dumps/v3/`）的外形：`{ method:'session.event', params:{ event } }`。
  * 收尾轮（去重缺陷）：**一轮恰好一条 `usage`**，以及「两轮各一条、tokens 是当轮的量」。
  */
-import { EFFORT_OFF, type AgentEvent } from '@aieval/contracts';
+import type { AgentEvent } from '@aieval/contracts';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
@@ -56,7 +56,6 @@ import {
   projectDshNotification,
 } from './events';
 import {
-  DSH_DEFAULT_EFFORT,
   DSH_INITIALIZE_TIMEOUT_MS,
   DSH_LEGACY_PROFILE_PATCH_RELATIVE_PATH,
   DSH_ROUTE_API_KEY_ENV,
@@ -700,14 +699,14 @@ describe('dsh 的 overlay 落点', () => {
 });
 
 /**
- * 思考强度（未选不等于「不传」）。
+ * 思考强度：**未选就一个键都不下发给 SDK**。
  *
- * 为什么改：dsh 的「不传」实际是**显式关闭**（pi-ai 不写 reasoning 字段 ⇒ 落
- * `reasoning:{effort:'none'}`，见探测记录与 `sdk.ts` 的口径）。用户口径是「不能默认关闭，
- * 必须显式配置」⇒ 未选时由适配器给一个**会思考**的缺省档；关闭只能靠显式选 `off`。
+ * 判据必须是 `Object.hasOwn` 而不是 `toBeUndefined()`：后者连「键在、值是 undefined」也放行，
+ * 而那正是「把 undefined 透给 SDK」的写法——要求是**这一格整个不出现**，由 SDK 保留模型默认
+ * （`DeepSeekHarness.start()` 只在 `reasoningEffort !== undefined` 时才把它放进 initialize）。
  */
 describe('dsh 的思考强度', () => {
-  it('给了 effort ⇒ 原样带上；没给 ⇒ 用缺省档 high（不是「不传」）', async () => {
+  it('给了 effort ⇒ 原样带上；没给 ⇒ `reasoningEffort` 这个键不存在', async () => {
     const withEffort = createRecorder();
     setAgentRuntimeForTesting({ sdkModule: { [DSH_PACKAGE_NAME]: createFakeDshSdk({ recorder: withEffort, events: [] }) } });
     await dshProvider.run(createRunInput({ effort: 'max' }));
@@ -716,8 +715,7 @@ describe('dsh 的思考强度', () => {
     const bare = createRecorder();
     setAgentRuntimeForTesting({ sdkModule: { [DSH_PACKAGE_NAME]: createFakeDshSdk({ recorder: bare, events: [] }) } });
     await dshProvider.run(createRunInput());
-    // 变更前这里是 `Object.hasOwn(...) === false`（「不传」）——那等于关闭
-    expect(bare.options?.reasoningEffort).toBe(DSH_DEFAULT_EFFORT);
+    expect(Object.hasOwn(bare.options ?? {}, 'reasoningEffort')).toBe(false);
   });
 
   it('显式 off ⇒ 原样交给 harness（关闭由 harness 的 `off: null` 实现，适配器不特判）', async () => {
@@ -725,11 +723,6 @@ describe('dsh 的思考强度', () => {
     setAgentRuntimeForTesting({ sdkModule: { [DSH_PACKAGE_NAME]: createFakeDshSdk({ recorder, events: [] }) } });
     await dshProvider.run(createRunInput({ effort: 'off' }));
     expect(recorder.options?.reasoningEffort).toBe('off');
-  });
-
-  it('缺省档必须是「会思考」的档：在该家档位域里，且不是关闭档', () => {
-    expect(dshProvider.metadata.reasoningEfforts).toContain(DSH_DEFAULT_EFFORT);
-    expect(DSH_DEFAULT_EFFORT).not.toBe(EFFORT_OFF);
   });
 });
 

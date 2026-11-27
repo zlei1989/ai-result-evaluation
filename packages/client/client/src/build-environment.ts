@@ -82,29 +82,17 @@ export interface BuildEnvironmentInput {
   events: readonly AgentEvent[];
   /** 内容记录：实测统计的来源 */
   records: readonly CandidateRecord[];
-  /**
-   * 「未选档位」时**这一家**实际会用的档（`AgentOptionGroup.defaultEffort` 的投影，可选）。
-   *
-   * 只服务运行配置那一格「未选」时的文案：它要说清「未指定」的后果，而后果随家而变
-   * （今天只有 DeepSeek Harness 声明 `high`，另两家由厂商推断）。**不给或给 `undefined` 就只说
-   * 「未指定」**——编一个档出来是替厂商承诺（与创建表单占位符同一条口径，见 `effortPlaceholder`）。
-   */
-  defaultEffort?: string;
 }
 
 /**
  * 「模型与思考强度」那一格里的思考强度行。**选过档位就照上游词汇原样写**（`off` 就是 `off`，
- * 它**不是**「未指定」的同义词）；只有「未选」时才需要解释后果。
+ * 它**不是**「未指定」的同义词）；未选只说「未指定」。
  *
- * 解释里的厂商名写全名（`AGENT_LABELS`，页面展示不用缩写）、档位取元数据
- * ——两处都不写死（写死就是第二份真源：厂商名或缺省档改了，这一格会静默说错）。
- * 没声明缺省档（Claude Code / Codex 不传档位、由厂商推断，或元数据还没到）⇒ **只说「未指定」**：
- * 契约明说未选**不是**「沿用厂商默认档」，那句承诺我们没作出。
+ * 为什么不补一句「其实会落到某档」：未选时各适配器一个强度键都不下发，实际档位由厂商 / 模型
+ * 默认决定，我们这边没有可承诺的具体档（写一个出来就是替厂商承诺）。
  */
-function effortLine(row: EvalCandidate, defaultEffort: string | undefined): string {
-  if (row.effort !== undefined) return `思考强度：${row.effort}`;
-  if (defaultEffort === undefined) return '思考强度：未指定';
-  return `思考强度：未指定（由该家适配器决定：${AGENT_LABELS[row.agentKind]} 走 ${defaultEffort}）`;
+function effortLine(row: EvalCandidate): string {
+  return row.effort === undefined ? '思考强度：未指定' : `思考强度：${row.effort}`;
 }
 
 /** 一格的短名（`id` 用它拼，界面按它做 React key；**不是展示文案**） */
@@ -408,14 +396,13 @@ function projectGroup(input: BuildEnvironmentInput, events: readonly AgentEvent[
     // 被禁用的工具名单是**适配器里按模型算的**，不会投送到浏览器；要看得从工具面反推，
     // 而反推分不清「被禁」与「这家本来就没有」⇒ 不猜
     missing('project-disallowed', '被禁用的工具', 'not-observed'),
-    // 未选档位的语义随家而变：dsh 走自家缺省 `high`，claude / codex 不传、由厂商推断。
-    // 契约明说它**不是**「沿用厂商默认档」也不是「关闭」——写成「沿用厂商默认」会让这一格的读法
-    // 与契约相反（要关闭必须显式写 `EFFORT_OFF`）。档位照上游词汇原样写，
-    // 关闭档就是 `off` 本身（不加「要求不思考」那类解释）。
+    // 未选 = 一个强度键都不下发，由厂商 / 模型默认决定；这一格只如实写「未指定」，
+    // 不替厂商承诺一个具体档。档位照上游词汇原样写，关闭档就是 `off` 本身
+    // （不加「要求不思考」那类解释——要关闭必须显式写 `EFFORT_OFF`）。
     envItem(
       'project-model',
       '模型与思考强度',
-      [`模型：${row.modelId}`, effortLine(row, input.defaultEffort)].join('\n'),
+      [`模型：${row.modelId}`, effortLine(row)].join('\n'),
       null,
     ),
     envItem(

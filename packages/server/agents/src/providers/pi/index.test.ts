@@ -15,7 +15,7 @@ import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { EFFORT_OFF, type AgentEvent, type AgentMessage } from '@aieval/contracts';
+import type { AgentEvent, AgentMessage } from '@aieval/contracts';
 import { AgentLoadError } from '../../errors';
 import { setAgentRuntimeForTesting } from '../../runtime';
 import { createRunInput } from '../../testing/agent-fixtures';
@@ -34,7 +34,6 @@ import { PI_STRUCTURED_OUTPUT_TOOL } from './structured-output';
 import { piSubagentsExtensionPath, piSubagentsVersion } from './subagents';
 import { piSubagentTranscriptPath } from './transcript';
 import {
-  PI_DEFAULT_EFFORT,
   PI_THINKING_LEVEL_MAP,
   baseUrlForWire,
   compatForWire,
@@ -42,7 +41,6 @@ import {
   piProvider,
   piProviderId,
   piSessionDir,
-  piThinkingLevel,
   candidateSkillsPath,
   wireForProtocol,
 } from './index';
@@ -55,14 +53,6 @@ describe('piProvider 的注册形态', () => {
   it('kind / displayName 与 contracts 的标签表一致（前端下拉与落盘那一格同名）', () => {
     expect(piProvider.kind).toBe('pi');
     expect(piProvider.displayName).toBe('Pi Coding Agent');
-  });
-
-  it('未选档位时会落到一个非关闭档（API 侧要用它拦「未选 + 模型不支持缺省档」）', () => {
-    expect(piProvider.metadata.defaultEffort).toBe(PI_DEFAULT_EFFORT);
-    expect(piProvider.metadata.reasoningEfforts).toContain(PI_DEFAULT_EFFORT);
-    expect(piProvider.metadata.defaultEffort).not.toBe(EFFORT_OFF);
-    // 声明里的「未选会落到哪一档」与真正发出去的那一档必须是同一个值
-    expect(piThinkingLevel(undefined)).toBe(piThinkingLevel(PI_DEFAULT_EFFORT));
   });
 
   /**
@@ -201,6 +191,25 @@ describe('pi 的装配序列与隔离序列', () => {
     // configHome 由本层自己建（契约不保证它存在）；不传 skills 时技能根不建
     expect(existsSync(input.configHome)).toBe(true);
     expect(existsSync(candidateSkillsPath(input.configHome))).toBe(false);
+  });
+
+  /**
+   * 思考强度：**未选就一个键都不下发给 SDK**。
+   *
+   * 判据是 `Object.hasOwn` 而不是 `toBeUndefined()`：后者连「键在、值是 undefined」也放行，
+   * 而那正是「把 undefined 透给 SDK」的写法——要求是这一格整个不出现，由 pi 自己解析
+   * （续接会话 / 设置 / 模型缺省）。选了就原样带上。
+   */
+  it('未选档位 ⇒ `createAgentSession` 里没有 `thinkingLevel` 这个键；选过就原样带上', async () => {
+    const bare = createFakePiRecorder();
+    setAgentRuntimeForTesting({ sdkModule: createFakePiSdk({ recorder: bare }) });
+    await piProvider.run({ ...freshCandidate(), onEvent: () => {} });
+    expect(Object.hasOwn(bare.sessionOptions ?? {}, 'thinkingLevel')).toBe(false);
+
+    const withEffort = createFakePiRecorder();
+    setAgentRuntimeForTesting({ sdkModule: createFakePiSdk({ recorder: withEffort }) });
+    await piProvider.run({ ...freshCandidate(), effort: 'high', onEvent: () => {} });
+    expect(withEffort.sessionOptions?.['thinkingLevel']).toBe('high');
   });
 
   /**

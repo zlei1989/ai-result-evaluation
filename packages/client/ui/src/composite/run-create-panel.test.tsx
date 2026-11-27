@@ -23,11 +23,10 @@
  */
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { EFFORT_OFF, type AgentKind, type EvalCandidate, type EvalRun, type Rubric, type TestCase } from '@aieval/contracts';
+import { EFFORT_OFF, type EvalCandidate, type EvalRun, type Rubric, type TestCase } from '@aieval/contracts';
 import { installResizeObserverStub } from '../testing/resize-observer';
 import {
   RunCreatePanel,
-  effortPlaceholder,
   invalidatedCandidates,
   type RunCreatePanelProps,
   type RunFormValues,
@@ -94,15 +93,6 @@ function poolFor(agentKind: string): RunModelOption[] {
   if (agentKind === 'codex') return openaiOptions;
   if (agentKind === 'dsh') return [...openaiOptions, ...anthropicOptions];
   return anthropicOptions;
-}
-
-/**
- * 默认的「未选档位会落到哪」：**与注册表元数据一致**——只有 DSH 声明 `defaultEffort: 'high'`
- * （`registry.test.ts` 钉着「声明了就必须落在自家档位域里」），Claude Code / Codex 不声明
- * ⇒ 由厂商推断、界面只说「未指定」。占位符用例靠它把三档文案都取到（见 `effortPlaceholder`）。
- */
-function defaultEffortFor(agentKind: string): string | undefined {
-  return agentKind === 'dsh' ? 'high' : undefined;
 }
 
 /**
@@ -207,7 +197,6 @@ function renderPanel(overrides: Partial<Parameters<typeof RunCreatePanel>[0]> = 
   const props = {
     cases,
     modelOptionsFor: poolFor,
-    defaultEffortOf: defaultEffortFor,
     saving: false,
     onSubmit: vi.fn(),
     onCancel: vi.fn(),
@@ -1071,7 +1060,7 @@ describe('RunCreatePanel：思考强度', () => {
 
     const strength = screen.getAllByLabelText('思考强度')[0] as HTMLElement;
     // 清空态说的是「未指定」，
-    // 而它具体落到哪个档由该家适配器决定（dsh 走缺省 high）——见「未指定」那一条用例
+    // 而具体落到哪个档由厂商 / 模型默认决定——见「未指定」那一条用例
     expect(strength.closest('.ant-select')?.textContent ?? '').toContain('未指定');
   });
 
@@ -1095,18 +1084,11 @@ describe('RunCreatePanel：思考强度', () => {
   });
 
   /**
-   * 「未指定」不是一个可选档（延伸）：
-   * 未选档位的语义由**该家适配器**决定（DSH 走缺省 `high`，Claude Code / Codex 不传、由厂商推断），
-   * 与候选里那个 `off`（**显式关闭思考**）是两件事。契约明说未选**不是**「沿用厂商默认档」，
-   * 故 placeholder 必须把这件事说出来，否则用户在「我没选」与「我选了推荐档」之间无从分辨
-   * （预选被禁掉了，placeholder 是唯一还能说话的地方）。
-   *
-   * **口径：厂商名与档位都由元数据拼、且写全名。**这条用例的靶子有两个：
-   *   · 这一家**没声明**`defaultEffort`（Claude Code 就是） ⇒ 只说「未指定」，**不编**一个档
-   * （占位符里那句「claude / codex 不传」正是这一档）；
-   *   · 占位符里**不许出现 kind 缩写**（`dsh`）**。
+   * 「未指定」不是可选档，也不承诺具体档位：未选时各适配器一个强度键都不下发，实际档位由
+   * 厂商 / 模型默认决定。placeholder 只写「未指定」——不出现厂商名、档位或 kind 缩写
+   * （写一个档出来就是替厂商承诺，且「我没选」与「我选了推荐档」会再次混在一起）。
    */
-  it('未选档位、且这一家没声明缺省档 ⇒ 占位符只说「未指定」，不编档位也不写 kind 缩写', () => {
+  it('未选档位 ⇒ 占位符只说「未指定」，不写厂商名 / 档位 / kind 缩写', () => {
     renderPanel({ modelOptionsFor: () => effortPool });
 
     pickOption('用例', /多协议入站转换/);
@@ -1114,29 +1096,9 @@ describe('RunCreatePanel：思考强度', () => {
     const strength = screen.getAllByLabelText('思考强度')[0] as HTMLElement;
     const text = strength.closest('.ant-select')?.textContent ?? '';
     expect(text).toContain('未指定');
-    // 不编档位：没声明 `defaultEffort` 的家（cc）不许出现「用 <档>」那半句
+    // 不编档位：不许出现「用 <档>」那半句
     expect(text).not.toMatch(/用 /);
-    // 不写缩写：`dsh` 出现在页面上就是本条要拦的那处缺陷（全名走 `AGENT_LABELS`）
-    expect(text).not.toContain('dsh');
-  });
-
-  /**
-   * 声明了缺省档的家（今天只有 DSH）：占位符把「未选会落到哪」说清——**厂商名写全名**、
-   * 档位取元数据。
-   *
-    * 判据落在两处：`dsh`（kind 缩写）出现即红、`DeepSeek Harness 用 high` 消失即红
-    * ——后者是「说清后果」这条口径本身。
-   */
-  it('未选档位、且这一家声明了缺省档 ⇒ 占位符写出全名与该档（不是 kind 缩写）', () => {
-    renderPanel({ modelOptionsFor: () => effortPool });
-
-    pickOption('用例', /多协议入站转换/);
-    // 换成双协议那一家（`defaultEffortFor` 只给它声明了 `high`，与注册表真值同形）
-    pickOption('智能体', 'DeepSeek Harness');
-
-    const strength = screen.getAllByLabelText('思考强度')[0] as HTMLElement;
-    const text = strength.closest('.ant-select')?.textContent ?? '';
-    expect(text).toContain('未指定（DeepSeek Harness 用 high）');
+    // 不写缩写：`dsh` 出现在页面上就是本条要拦的那处缺陷
     expect(text).not.toContain('dsh');
   });
 
@@ -1628,36 +1590,5 @@ describe('invalidatedCandidates', () => {
     expect(invalidatedCandidates(runWithHigh, keep('high'))).toEqual([]);
     // 表单没回传强度（旧客户端 / 预填漏了）＝ 「未指定档位」，按改了处理（安全方向，contracts 有注释）
     expect(invalidatedCandidates(runWithHigh, keep(undefined)).map((row) => row.id)).toEqual(['r-1']);
-  });
-});
-
-/**
- * 「思考强度」占位符的**三档文案**。
- *
- * 为什么单独测这个纯函数而不是只从 Select 的 `textContent` 反推：那是**一句说出口的话**，
- * 三档的判据（没选智能体 / 这家没声明缺省档 / 声明了）必须逐档可证；组件层那两条用例只能
- * 覆盖到夹具给的那两家，而「没选智能体」这一档在组件上要先造一个空智能体的候选才够得着。
- */
-describe('effortPlaceholder', () => {
-  const declared: (agentKind: AgentKind) => string | undefined = (agentKind) =>
-    agentKind === 'dsh' ? 'high' : undefined;
-
-  it('这一家声明了缺省档 ⇒ 写全名与该档（**不是** kind 缩写）', () => {
-    const text = effortPlaceholder('dsh', declared);
-    expect(text).toBe('未指定（DeepSeek Harness 用 high）');
-    // 靶子：那句缩写 `dsh` 出现在页面上就是这条用例要拦下的缺陷
-    expect(text).not.toContain('dsh');
-  });
-
-  it('这一家没声明缺省档 ⇒ 只说「未指定」，不编一个档', () => {
-    // 编一个「沿用厂商默认档」是契约明禁的误读：我们没作出那个承诺
-    // （pi 声明了缺省档，故这一档由 cc / codex 两个反例代表）
-    expect(effortPlaceholder('cc', declared)).toBe('未指定');
-    expect(effortPlaceholder('codex', declared)).toBe('未指定');
-  });
-
-  it('还没选智能体 / 调用方没给这一格（元数据没到）⇒ 只说「未指定」', () => {
-    expect(effortPlaceholder(undefined, declared)).toBe('未指定');
-    expect(effortPlaceholder('dsh', undefined)).toBe('未指定');
   });
 });

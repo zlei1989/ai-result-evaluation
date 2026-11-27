@@ -181,15 +181,6 @@ const DSH_REASONING_WIRE: Readonly<Record<string, string | null>> = {
 /** 该家能表达的档位（**完整值域**）：由上面那张映射表的键派生，避免两处各写一份 */
 const DSH_REASONING_EFFORTS: readonly string[] = Object.keys(DSH_REASONING_WIRE);
 
-/**
- * 未选档位时**显式**使用的缺省档（用户口径：「不能默认关闭，必须显式配置」）。
- *
- * 为什么 dsh 不能「不传」：这一家的「不传」落到 `reasoning:{effort:'none'}`（= 关闭）。
- * 用户口径要求未选时仍然思考 ⇒ 缺省必须给一个非 `off` 的档。
- * 与 `DSH_REASONING_WIRE` 同源：`index.test.ts` 有一条守卫断言它在档位域里且不是关闭档。
- */
-export const DSH_DEFAULT_EFFORT = 'high';
-
 /** 协议 → pi-ai 的 wire 名（`openai` **只**走 responses，不映射 chat-completions） */
 export function wireForProtocol(protocolType: ProtocolType): 'anthropic-messages' | 'openai-responses' {
   return protocolType === 'openai' ? 'openai-responses' : 'anthropic-messages';
@@ -1402,10 +1393,12 @@ async function startDsh(context: TurnContext): Promise<TurnStart> {
     patches: [routePatchPath],
     // 冷启动握手预算（SDK 默认 10s 不够；见 DSH_INITIALIZE_TIMEOUT_MS 的 JSDoc）
     initializeTimeoutMs: DSH_INITIALIZE_TIMEOUT_MS,
-    // 思考强度：**恒带**——未选时用缺省档 `high`，
-    // 没有「undefined 时一个键都不加」这条路（那在 dsh 上等于关闭，见 DSH_DEFAULT_EFFORT 的注释）。
-    // 显式 `off` 原样交给 harness：它按 `DSH_REASONING_WIRE.off = null` 不写 reasoning 字段 ⇒ 关闭。
-    reasoningEffort: input.effort ?? DSH_DEFAULT_EFFORT,
+    // 思考强度：**未选就一个键都不加**。SDK 在 `reasoningEffort === undefined` 时不把这一格
+    // 放进 initialize（`DeepSeekHarness.start()`），模型默认因此保留——README 原文
+    // "an omitted effort preserves the model's default"。本路由的 overlay 没有 profile 级
+    // `reasoning`，省略后请求里也不写 reasoning，由模型自己决定。
+    // 显式 `off` 原样交给 harness（`DSH_REASONING_WIRE.off = null`），关闭档只有用户明确选了才发生。
+    ...(input.effort === undefined ? {} : { reasoningEffort: input.effort }),
     env,
   });
   /**
@@ -1961,9 +1954,6 @@ export const dshProvider: AgentProvider = {
     //（没有 `medium` / `xhigh`）——上游网关的档位在 dsh 本次运行上会因此被交集削掉两档，
     // 那是正确结果，不是缺陷。
     reasoningEfforts: DSH_REASONING_EFFORTS,
-    // 未选档位时 dsh 实际会用的档（`DSH_DEFAULT_EFFORT`）：API 侧用它拦「未选 + 模型不支持缺省档」，
-    // 免得跑到本家的硬校验处才以 `UNSUPPORTED_REASONING_EFFORT` 收场。另两家不声明这一格。
-    defaultEffort: DSH_DEFAULT_EFFORT,
   },
   run: (input: AgentRunInput): Promise<AgentRunResult> =>
     runTurn(input, {

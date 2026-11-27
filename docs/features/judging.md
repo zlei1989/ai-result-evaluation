@@ -32,7 +32,7 @@
   | `off` | `reasoning: { effort: 'none' }` | `thinking: { type: 'disabled' }` |
   | 其它档 | `reasoning: { effort: '<档>' }` | `output_config: { effort: '<档>' }` |
 
-  智能体侧四家各管各的：claude `off` ⇒ `thinking: { type: 'disabled' }` + env 覆盖层；codex `off` ⇒ `effort: 'none'`（裸 `off` 网关拒、重试 6 次后 exit 1 ⇒ 映射必要）**同时** `model_reasoning_summary: 'none'`（空转）；dsh overlay 档位表 `off: null`、未指定落 `high`；pi `off` 在 openai wire 上是 `reasoning: { effort: 'none' }`、在 anthropic wire 上是 `thinking: { type: 'disabled' }`（未选档位落 `medium`）。`judgeEffort` 落盘语义：**记「我们要求的」档位，不是「实际生效的」**。关闭档文案是「`off（要求不思考）`」——claude/codex 选 off 后并没有真的停止思考，文案若写成「不思考」就是向用户断言一件假事。
+  智能体侧各管各的：claude `off` ⇒ `thinking: { type: 'disabled' }` + env 覆盖层；codex `off` ⇒ `effort: 'none'`（裸 `off` 网关拒、重试 6 次后 exit 1 ⇒ 映射必要）**同时** `model_reasoning_summary: 'none'`（空转）；dsh overlay 档位表 `off: null`；pi `off` 在 openai wire 上是 `reasoning: { effort: 'none' }`、在 anthropic wire 上是 `thinking: { type: 'disabled' }`。**未指定时两边都不下发强度字段**（文本侧不写 reasoning、智能体侧适配器省掉厂商字段），实际档位由网关 / 厂商 / 模型默认决定。`judgeEffort` 落盘语义：**记「我们要求的」档位，不是「实际生效的」**。关闭档文案是「`off（要求不思考）`」——claude/codex 选 off 后并没有真的停止思考，文案若写成「不思考」就是向用户断言一件假事。
 
 - **结构化输出四家落点**（同一份 `JUDGE_OUTPUT_JSON_SCHEMA`，三条通道）：
 

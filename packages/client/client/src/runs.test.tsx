@@ -535,7 +535,7 @@ describe('useRunModelOptions', () => {
         options: [{ providerId: 'p-1', providerName: 'A', modelId: 'claude-opus-4-6', source: 'manual' }],
       },
       // dsh 两条 wire 都收 ⇒ 它的集合是两个元素、且能计量
-      { agentKind: 'dsh', protocolTypes: ['openai', 'anthropic'], usage: true, cancelMidTurn: false, defaultEffort: 'high', options: [] },
+      { agentKind: 'dsh', protocolTypes: ['openai', 'anthropic'], usage: true, cancelMidTurn: false, options: [] },
     ];
     const fetchMock = stubFetch(async () => json(groups));
 
@@ -547,16 +547,7 @@ describe('useRunModelOptions', () => {
     expect(result.current.capabilityOf('dsh')).toEqual({ usage: true, cancelMidTurn: false });
     // 数据还没到 / kind 未知时按「都支持」处理：多给一个终止按钮，比无端禁用安全
     expect(result.current.capabilityOf('codex')).toEqual({ usage: true, cancelMidTurn: true });
-    expect(result.current.optionsFor('codex')).toEqual([]);
-    /**
-     * 「未选档位会落到哪」按 kind 透出，**缺省是 `undefined` 而不是一个猜出来的档**：
-     * 界面用它拼占位符（「未指定（DeepSeek Harness 用 high）」），猜错就是替那一家承诺。
-     */
-    expect(result.current.defaultEffortOf('dsh')).toBe('high');
-    expect(result.current.defaultEffortOf('cc')).toBeUndefined();
-    // 响应里没有这一组的 kind：同样给 undefined（不是空串、也不是别家的档）
-    expect(result.current.defaultEffortOf('codex')).toBeUndefined();
-    //  钉的原始形状也在（页面照解构时不必自己再 find 一遍）
+    // 钉的原始形状也在（页面照解构时不必自己再 find 一遍）
     expect(result.current.options).toEqual(groups);
   });
 
@@ -605,21 +596,6 @@ describe('useRunModelOptions', () => {
     expect(dshEfforts[0]).toBe(EFFORT_OFF);
     // 该家没有 medium（dsh 的硬报错档）——这一格正是设置页那格候选的上游
     expect(dshEfforts).not.toContain('medium');
-  });
-
-  /**
-   * **补的同一条接缝**：`defaultEffort`（「未选档位」时该家实际会用的档）。
-   *
-   * 成因与上面两条逐字相同（api / client 两处手写的同一份形状，可选属性天然可赋值），
-   * 只是这一格是被**占位符文案**消费的：client 漏声明时 tsc 与路由测试都不响，而
-   * `defaultEffortOf` 恒给 `undefined` ⇒ 界面上那句「（DeepSeek Harness 用 high）」静默消失，
-   * 只剩一句泛化的「未指定」。判据同样是类型查询（拼一个完整的 `AgentOptionGroup` 字面量
-   * 要凭空编 17 格 `messageCapability`，线上永远长不成那样）。
-   */
-  it('接缝形状：AgentOptionGroup 必须装得下 api 的 defaultEffort（少了它占位符会静默退回「未指定」）', () => {
-    const declared: AgentOptionGroup['defaultEffort'] = 'high';
-
-    expect(declared).toBe('high');
   });
 
   /**

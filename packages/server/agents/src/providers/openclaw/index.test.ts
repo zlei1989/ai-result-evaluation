@@ -13,6 +13,34 @@ afterEach(async () => {
 });
 
 describe('openclaw 适配器接线', () => {
+  /**
+   * 思考强度：**未选就一个键都不下发给 Gateway**（判 `Object.hasOwn`，不是 `toBeUndefined()`：
+   * 后者连「键在、值是 undefined」也放行）。选了就原样带上。
+   */
+  it('未选思考强度 ⇒ `sessions.create` 不带 `thinkingLevel`；给了就原样带上', async () => {
+    const replyEvents = (text: string) => [
+      chatEvent({ state: 'status', phase: 'starting_model' }),
+      agentEvent('lifecycle', { phase: 'start' }),
+      agentEvent('assistant', { text, delta: text, itemId: 'item-1' }),
+      chatEvent({ state: 'final', message: { role: 'assistant', content: [{ type: 'text', text }] }, stopReason: 'stop' }),
+      agentEvent('lifecycle', { phase: 'end', stopReason: 'stop', aborted: false, terminalReply: { text } }),
+    ];
+    const spec = (id: string) => ({
+      id,
+      events: replyEvents('ok'),
+      history: historyOf([historyUser('请回一句话'), historyAssistant('ok')]),
+    });
+
+    const bare = await runOpenClawScenario(spec('effort-bare'));
+    const bareCreate = bare.gatewayRequests.find((call) => call.method === 'sessions.create');
+    expect(bareCreate, '这次运行没有创建会话').toBeDefined();
+    expect(Object.hasOwn((bareCreate?.params ?? {}) as Record<string, unknown>, 'thinkingLevel')).toBe(false);
+
+    const withEffort = await runOpenClawScenario(spec('effort-high'), { effort: 'high' });
+    const create = withEffort.gatewayRequests.find((call) => call.method === 'sessions.create');
+    expect((create?.params as Record<string, unknown> | undefined)?.['thinkingLevel']).toBe('high');
+  });
+
   it('plain-reply：会话、assistant 增量、history 收尾、用量与最终答复', async () => {
     const product = await runOpenClawScenario({
       id: 'plain-reply',

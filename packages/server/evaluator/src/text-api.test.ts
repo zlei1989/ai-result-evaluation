@@ -701,10 +701,9 @@ describe('callTextApiConversation —— 用量随结果一起交出来', () => 
  * 思考强度的**唯一落点**：文本通路只有这一张协议表，
  * 而单轮与多轮共用 `buildBody` ⇒ 强度也必须加在那一处，否则「单轮能跑、多轮没强度」这类漂移
  * 只在一条路径上出现。三档 × 两协议：
- *   · **未指定 = 一个强度键都不加**（不是关闭）：把决定权交给网关的缺省。⚠️ 这与智能体侧
- *     `EvalCandidate.effort` 的「未选」**不等强、不要互相引用**：那边是走该家适配器自己的缺省
- *     （dsh 会落到 `high`），是**我们这一侧**做的决定，而这里是不下发、由网关定
- *     （口径见 `contracts/src/run.ts` 的 `EvalCandidate.effort` 与 `text-api.ts` 的 `reasoningFields`）；
+ *   · **未指定 = 一个强度键都不加**（不是关闭）：把决定权交给网关的缺省。这与智能体侧
+ *     `EvalCandidate.effort` 的「未选」同一条口径——那边适配器同样省掉厂商的强度字段，
+ *     实际档位由厂商 / 模型默认决定（口径见 `contracts/src/run.ts` 与 `text-api.ts` 的 `reasoningFields`）；
  *   · `off` = 显式关闭（openai 是 `reasoning: { effort: 'none' }`、anthropic 是
  *     `thinking: { type: 'disabled' }`）；
  *   · 其它档 = 按协议翻成 `reasoning.effort`（openai Responses）/ `output_config.effort`（anthropic）。

@@ -244,9 +244,9 @@ export function finalizeScore(input: {
     judgeModelId: input.judgeModelId,
     judgeAgentKind: input.judgeAgentKind,
     // 强度按调用方给的记（两条通路各自表一次态，来源是同一格配置）。
-    // `null` 只表达「我们**没指定**」：不是「关闭」（关闭档是上游词汇 `off`），
-    // 也**不等于**两条通路当时跑在同一个强度上——未指定时文本侧一个强度键都不发（听网关缺省）、
-    // 智能体侧走该家适配器自己的缺省（dsh 会落到它的 `high`），两边可以不落到一处。
+    // `null` 只表达「我们**没指定**」：不是「关闭」（关闭档是上游词汇 `off`），也不承诺实际档位——
+    // 未指定时两条通路都不下发强度字段（文本侧不写 reasoning、智能体侧适配器省掉厂商字段），
+    // 实际落在哪个档由网关 / 厂商 / 模型默认决定。
     judgeEffort: input.judgeEffort,
     structuredOutput: input.structuredOutput,
     judgeTokens: input.judgeTokens,

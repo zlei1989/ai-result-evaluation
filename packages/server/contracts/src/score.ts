@@ -51,9 +51,9 @@ export const ScoreResultSchema = z.object({
    * 这一分是**用什么强度**打的；null ⇔ 我们**没指定**强度。
    * 与 `judgeProviderId` / `judgeModelId` / `judgeAgentKind` 并列，同属「这一分是哪把尺子打的」：
    * 强度可配之后，「跨轮次可比」靠它保证——不同强度打的分数在数据上可分。
-   * ⚠️ null **不等于**两条通路当时跑在同一个强度上：未指定时文本侧一个强度键都不发（听网关的缺省）、
-   * 智能体侧走该家适配器自己的缺省（dsh 会落到 `providers/dsh/index.ts` 的 `DSH_DEFAULT_EFFORT`，
-   * claude / codex 由厂商推断）。`null` 只说「我们没要求」，不说「它跑在哪个档」。
+   * ⚠️ null **不承诺**实际跑在哪个强度：未指定时两条通路都不下发强度字段（文本侧不写 reasoning、
+   * 智能体侧适配器省掉厂商字段），实际档位由网关 / 厂商 / 模型默认决定。
+   * `null` 只说「我们没要求」，不说「它跑在哪个档」。
    * `.default(null)` 同 `judgeAgentKind`：磁盘上已有的评分记录要能读回。
    */
   judgeEffort: z.string().nullable().default(null),

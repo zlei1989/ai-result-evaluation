@@ -42,6 +42,8 @@ export interface OpenClawScenarioProduct {
   messages: unknown[];
   subagents: unknown[];
   result: Awaited<ReturnType<typeof openClawProvider.run>>;
+  /** 假 host 收到的每次 RPC（方法 + 参数原文）：判「下发了什么 / 没下发什么」用 */
+  gatewayRequests: Array<{ method: string; params: unknown }>;
   injectionProbe: { mcpSent?: unknown; mcpServerNames?: readonly string[]; skillsInstalled?: readonly string[] };
   askProbe: {
     calls: number;
@@ -123,6 +125,8 @@ class FakeHost implements OpenClawHost {
   } as unknown as OpenClawHost['client'];
   private readonly listeners = new Set<(event: OpenClawGatewayEvent) => void>();
   private readonly spec: OpenClawScenarioSpec;
+  /** 每次 `request` 的方法与参数：思考强度那类「下发 / 不下发」的事实只能从这里读 */
+  readonly requests: Array<{ method: string; params: unknown }> = [];
   private started = false;
   private resolved = false;
   private aborted = false;
@@ -136,6 +140,7 @@ class FakeHost implements OpenClawHost {
   }
 
   request = async <T = unknown>(method: string, params?: unknown): Promise<T> => {
+    this.requests.push({ method, params });
     switch (method) {
       case 'sessions.create': {
         const key = (params as { key?: string } | undefined)?.key;
@@ -231,7 +236,7 @@ class FakeHost implements OpenClawHost {
 }
 
 /** 跑一个场景：返回一致性套件要的产物与请求侧事实 */
-export async function runOpenClawScenario(spec: OpenClawScenarioSpec, options: { noCallback?: boolean; abortAfterMs?: number; mcpServers?: AgentRunInput['mcpServers']; skills?: SkillRef[] } = {}): Promise<OpenClawScenarioProduct> {
+export async function runOpenClawScenario(spec: OpenClawScenarioSpec, options: { noCallback?: boolean; abortAfterMs?: number; mcpServers?: AgentRunInput['mcpServers']; skills?: SkillRef[]; effort?: string } = {}): Promise<OpenClawScenarioProduct> {
   const root = mkdtempSync(join(tmpdir(), 'openclaw-scenario-'));
   // 每个场景一份池：不重置会让同环境的下一个场景复用上一个 fake host（历史/事件串台）
   await resetOpenClawHostsForTesting();
@@ -262,6 +267,7 @@ export async function runOpenClawScenario(spec: OpenClawScenarioSpec, options: {
     permission: 'full',
     ...(options.mcpServers === undefined ? {} : { mcpServers: options.mcpServers }),
     ...(options.skills === undefined ? {} : { skills: options.skills }),
+    ...(options.effort === undefined ? {} : { effort: options.effort }),
     prompt: '按剧本收尾。',
     route: { protocolType: 'openai', baseUrl: 'http://127.0.0.1:1/v1', apiKey: 'test-key', modelId: 'test-model', contextWindow: 100_000 },
     signal: controller.signal,
@@ -297,6 +303,7 @@ export async function runOpenClawScenario(spec: OpenClawScenarioSpec, options: {
       messages,
       subagents,
       result,
+      gatewayRequests: fake === null ? [] : (fake as FakeHost).requests,
       injectionProbe: {
         ...(fake === null ? {} : { mcpSent: (fake as FakeHost).env.mcpServers }),
         ...(fake === null ? {} : { mcpServerNames: Object.keys((fake as FakeHost).env.mcpServers ?? {}) }),
