@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ServiceError, SETTINGS_DEFAULTS, maskApiKey, toSettingsView } from '@aieval/contracts';
+import { ServiceError, SETTINGS_DEFAULTS, maskApiKey, toSettingsView, type CustomHeaders } from '@aieval/contracts';
 import {
   defaultCasesRoot,
   defaultWorkspaceRoot,
@@ -334,13 +334,16 @@ describe('自定义请求头：出口掩码与「未改动」信号', () => {
       ...loadConfig(),
       settings: {
         ...loadConfig().settings,
-        customHeaders: { 'X-Api-Key': HEADER_KEY, 'X-Trace-Id': 'abc' },
+        customHeaders: {
+          'X-Api-Key': { value: HEADER_KEY, enabled: true },
+          'X-Trace-Id': { value: 'abc', enabled: true },
+        },
       },
     });
   }
 
   /** 落盘那份的头表；取不到就抛——守卫不许因为取不到值而静默通过 */
-  function stored(): Record<string, string> {
+  function stored(): CustomHeaders {
     const headers = loadConfig().settings.customHeaders;
     if (headers === undefined) throw new Error('落盘里找不到 customHeaders');
     return headers;
@@ -361,24 +364,53 @@ describe('自定义请求头：出口掩码与「未改动」信号', () => {
 
     const next = updateSettings({ customHeaders: getSettings().customHeaders });
 
-    expect(stored()['X-Api-Key']).toBe(HEADER_KEY);
+    expect(stored()['X-Api-Key']?.value).toBe(HEADER_KEY);
     expect(JSON.stringify(next)).not.toContain(HEADER_KEY);
   });
 
   it('敏感键 PUT 空串 = 未改动；非敏感键 PUT 空串照收（那是用户真填的空值）', () => {
     seedHeaders();
 
-    updateSettings({ customHeaders: { 'X-Api-Key': '', 'X-Trace-Id': '' } });
+    updateSettings({
+      customHeaders: {
+        'X-Api-Key': { value: '', enabled: true },
+        'X-Trace-Id': { value: '', enabled: true },
+      },
+    });
 
-    expect(stored()).toEqual({ 'X-Api-Key': HEADER_KEY, 'X-Trace-Id': '' });
+    expect(stored()).toEqual({
+      'X-Api-Key': { value: HEADER_KEY, enabled: true },
+      'X-Trace-Id': { value: '', enabled: true },
+    });
+  });
+
+  /**
+   * 开关状态在写路径上**与值同一条往返**：界面只动开关、值还是掩码，服务端消解成「原值 +
+   * 禁用」；出口再掩码一次且保留禁用。少验一半，症状分别是「点了停用没生效」或「出口把开关丢了」。
+   */
+  it('只改开关（值回传掩码）⇒ 落盘是原值 + enabled: false；出口仍是掩码 + 禁用', () => {
+    seedHeaders();
+
+    const next = updateSettings({
+      customHeaders: {
+        'X-Api-Key': { value: maskApiKey(HEADER_KEY), enabled: false },
+        'X-Trace-Id': { value: 'abc', enabled: true },
+      },
+    });
+
+    expect(stored()).toEqual({
+      'X-Api-Key': { value: HEADER_KEY, enabled: false },
+      'X-Trace-Id': { value: 'abc', enabled: true },
+    });
+    expect(next.customHeaders['X-Api-Key']).toEqual({ value: maskApiKey(HEADER_KEY), enabled: false });
   });
 
   it('整份替换：补丁里没有的头就没了（界面上删掉一行 = 真的不发了）', () => {
     seedHeaders();
 
-    updateSettings({ customHeaders: { 'X-Trace-Id': 'abc' } });
+    updateSettings({ customHeaders: { 'X-Trace-Id': { value: 'abc', enabled: true } } });
 
-    expect(stored()).toEqual({ 'X-Trace-Id': 'abc' });
+    expect(stored()).toEqual({ 'X-Trace-Id': { value: 'abc', enabled: true } });
   });
 
   it('不给这一格时其余字段照常保存，头表一字不动', () => {
@@ -386,7 +418,10 @@ describe('自定义请求头：出口掩码与「未改动」信号', () => {
 
     updateSettings({ theme: 'dark' });
 
-    expect(stored()).toEqual({ 'X-Api-Key': HEADER_KEY, 'X-Trace-Id': 'abc' });
+    expect(stored()).toEqual({
+      'X-Api-Key': { value: HEADER_KEY, enabled: true },
+      'X-Trace-Id': { value: 'abc', enabled: true },
+    });
     expect(loadConfig().settings.theme).toBe('dark');
   });
 });

@@ -47,7 +47,13 @@ vi.mock('./judge-agent', async (importOriginal) => {
 registerOrchestratorHooks();
 
 /** 设置页那张卡里最常见的一条敏感头 + 一条非敏感头（值就是要原样发出去的那几个字） */
-const HEADERS = { 'X-Trace-Id': 'abc-123', 'X-Api-Key': 'gw-plain-secret-0005' };
+const HEADERS = {
+  'X-Trace-Id': { value: 'abc-123', enabled: true },
+  'X-Api-Key': { value: 'gw-plain-secret-0005', enabled: true },
+};
+
+/** 交给 `run()` 的那张表去掉开关：只含启用的条目，值原样 */
+const SENDABLE = { 'X-Trace-Id': 'abc-123', 'X-Api-Key': 'gw-plain-secret-0005' };
 
 /**
  * 等这一个候选落 `judged` 并断言它真的到了。判据是**终态**而不是「立刻等于 judged」：评分是一条后台
@@ -66,11 +72,34 @@ describe('自定义请求头：候选执行那一处把它交给 run()', { timeo
     const { run } = seedRunnableRun({ candidateCount: 1, executionMode: 'parallel', customHeaders: HEADERS });
     await runCandidate(run.id, run.candidates[0]?.id ?? '');
 
-    expect(fakeAgents.calls[0]?.requestHeaders).toEqual(HEADERS);
+    expect(fakeAgents.calls[0]?.requestHeaders).toEqual(SENDABLE);
   });
 
   it('没配 ⇒ 这一格根本不存在（不兜成空表：适配器按「给了空表」会去写一个空方言键）', async () => {
     const { run } = seedRunnableRun({ candidateCount: 1, executionMode: 'parallel' });
+    await runCandidate(run.id, run.candidates[0]?.id ?? '');
+
+    expect(fakeAgents.calls[0]?.requestHeaders).toBeUndefined();
+  });
+
+  it('关掉开关的条目被滤掉：只把启用的那份交给 run()', async () => {
+    const { run } = seedRunnableRun({
+      candidateCount: 1,
+      executionMode: 'parallel',
+      customHeaders: { ...HEADERS, 'X-Disabled': { value: 'should-not-leave', enabled: false } },
+    });
+    await runCandidate(run.id, run.candidates[0]?.id ?? '');
+
+    // 整张表比对：`toMatchObject` 在「多带了一条」时照样绿，而这正是本用例要拦的缺陷
+    expect(fakeAgents.calls[0]?.requestHeaders).toEqual(SENDABLE);
+  });
+
+  it('全部禁用 ⇒ 这一格根本不存在（与「没配」同一个形状，不是空表）', async () => {
+    const { run } = seedRunnableRun({
+      candidateCount: 1,
+      executionMode: 'parallel',
+      customHeaders: { 'X-Disabled': { value: 'nope', enabled: false } },
+    });
     await runCandidate(run.id, run.candidates[0]?.id ?? '');
 
     expect(fakeAgents.calls[0]?.requestHeaders).toBeUndefined();
@@ -89,7 +118,7 @@ describe('自定义请求头：候选执行那一处把它交给 run()', { timeo
     followUpCandidate(run.id, candidateId, { text: '再补一例' });
     await expectJudged(run.id, candidateId);
 
-    expect(fakeAgents.calls.at(-1)?.requestHeaders).toEqual(HEADERS);
+    expect(fakeAgents.calls.at(-1)?.requestHeaders).toEqual(SENDABLE);
   });
 });
 
@@ -107,7 +136,23 @@ describe('自定义请求头：智能体评分那一处也把它交给 run()', {
     await runCandidate(run.id, candidateId);
     await expectJudged(run.id, candidateId);
 
-    expect(fakeJudgeAgent.calls[0]?.requestHeaders).toEqual(HEADERS);
+    expect(fakeJudgeAgent.calls[0]?.requestHeaders).toEqual(SENDABLE);
+  });
+
+  it('禁用条目在评分这一处同样被滤掉（与候选带的是同一批启用的头）', async () => {
+    const { run } = seedRunnableRun({
+      candidateCount: 1,
+      executionMode: 'parallel',
+      useAgentJudge: true,
+      judgeAgentKind: 'cc',
+      agentKind: 'dsh',
+      customHeaders: { ...HEADERS, 'X-Disabled': { value: 'should-not-leave', enabled: false } },
+    });
+    const candidateId = run.candidates[0]?.id ?? '';
+    await runCandidate(run.id, candidateId);
+    await expectJudged(run.id, candidateId);
+
+    expect(fakeJudgeAgent.calls[0]?.requestHeaders).toEqual(SENDABLE);
   });
 
   it('没配 ⇒ 评分的入参上也没有这一格', async () => {

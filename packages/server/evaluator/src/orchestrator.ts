@@ -39,6 +39,7 @@ import {
   canRescoreCandidate,
   canRetryCandidate,
   canRunCandidate,
+  enabledCustomHeaders,
   hasLiveCandidates,
   isRunnableCandidate,
   isRunningCandidate,
@@ -815,6 +816,9 @@ async function runJudgeStage(ctx: JudgeStageContext): Promise<ScoreResult> {
   // 在进入执行骨架**之前**把评分智能体的配置目录建出来：
   // 建目录失败（磁盘满 / 目录形状非法）该是一次普通的 `failed`，不该混进「评审者本身失败」那条路。
   const judgeHome = ensureCandidateJudgeHome(ctx.run.workspaceBase, ctx.runId, ctx.candidateId);
+  // 设置页那张表里禁用的条目在这里被滤掉：评分与候选执行带的是**同一批启用的头**，
+  // 否则同一个网关、两处换身份（被禁用的一条只在一路跟出去）。
+  const judgeRequestHeaders = enabledCustomHeaders(config.settings.customHeaders ?? {});
   const score = await judgeStageAttempt({
     ctx,
     label: '评分智能体',
@@ -838,10 +842,8 @@ async function runJudgeStage(ctx: JudgeStageContext): Promise<ScoreResult> {
         // 与文本通路同一格、同一份快照（两条通路的要求强度必须是同一个值，否则分数不可比）
         ...(judgeEffort === undefined ? {} : { judgeEffort }),
         // 自定义请求头：与候选执行读的是**同一张表**（同一个网关，两处带上不同的头就等于换了个身份）。
-        // 空集不给键，口径与候选那一路逐字相同。
-        ...(Object.keys(config.settings.customHeaders ?? {}).length === 0
-          ? {}
-          : { requestHeaders: config.settings.customHeaders }),
+        // 空集不给键，口径与候选那一路逐字相同；禁用条目不进 `requestHeaders`。
+        ...(Object.keys(judgeRequestHeaders).length === 0 ? {} : { requestHeaders: judgeRequestHeaders }),
         // 重试次数：与候选执行、用例同步同一个设置读点（「同一份配置、两套重试次数」是不允许的）
         ...(config.settings.modelRetries === undefined ? {} : { modelRetries: config.settings.modelRetries }),
         // 总是表达「我想要 schema」：能不能给由适配器按能力决定，降级会经 applied 报回来
@@ -1501,7 +1503,8 @@ function contextOf(provider: Provider, modelId: string): { contextWindow?: numbe
  *
  * 三条口径（与上面那两段注释逐字同源）：
  *   · **空集不给键**：给了空对象等于向适配器声明「候选显式要零台 / 零条」，而「没配」与「配了零」
- *     在那几家厂商侧未必是同一件事；
+ *     在那几家厂商侧未必是同一件事；`requestHeaders` 的「空集」指**启用条目为空**——禁用的那些
+ *     不参与这个判据（它们本来就一条都不发）；
  *   · **跳过的与形状不对的分开报**（`skipped` / `invalid`）：两者在观测格上同档，但日志里的
  *     处置动作相反（去设环境变量 vs 去设置页改配置），合成一个数组这一层就再也分不出来了；
  *   · **行照跑**：一条手改坏的配置或一个没设的变量不该让整候选失败——它们是 WARN，不是错误。
@@ -1522,6 +1525,8 @@ interface CandidateEnvironment {
 function planCandidateEnvironment(settings: Settings, runId: string, candidateId: string): CandidateEnvironment {
   const mcpPlan = resolveMcpServers(settings.mcpServers, process.env);
   const skillsPlan = installableSkills(settings.skills?.entries);
+  // 设置页那张表里禁用的条目在这里被滤掉（空集给 `{}`，下面按空集不给键）
+  const requestHeaders = enabledCustomHeaders(settings.customHeaders ?? {});
   // 被跳过的条目**必须说出来**（行照跑）：不说的话，用户只会看到「我配的那台怎么没生效」，
   // 而这条线索（哪个键的哪个变量没设）只存在于这一刻
   for (const item of mcpPlan.skipped) {
@@ -1549,8 +1554,8 @@ function planCandidateEnvironment(settings: Settings, runId: string, candidateId
       ...(skillsPlan.length === 0 ? {} : { skills: skillsPlan }),
       // 自定义请求头（设置页那一张卡）与上面两格走**同一份快照**：候选执行与追问都从这里取，
       // 两处各读一遍就会出现「追问那一段里网关收到的头变了」，而那也是并发改配置才现形的事。
-      // 空集不给键（与 MCP / 技能同口径）；发不出去的那几条由适配器侧统一摘掉并 WARN。
-      ...(Object.keys(settings.customHeaders ?? {}).length === 0 ? {} : { requestHeaders: settings.customHeaders }),
+      // 空集不给键（与 MCP / 技能同口径）；禁用条目已在上面滤掉，发不出去的那几条由适配器侧统一摘掉并 WARN。
+      ...(Object.keys(requestHeaders).length === 0 ? {} : { requestHeaders }),
       // 模型请求失败后的重试次数：与上面两格**同一份快照**（候选执行与追问都从这里取）。
       // 读侧已由 `normalizeSettings` 夹进合法域，这里不再判值；`undefined` 仍按「没配」处置——
       // 那是第三方调用 / 夹具的语义，适配器各自兜底。

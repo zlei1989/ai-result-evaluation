@@ -31,6 +31,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   ServiceError,
+  enabledCustomHeaders,
   type AgentKind,
   type CaseSyncAction,
   type CaseSyncStatus,
@@ -47,6 +48,7 @@ import {
   getConfigDir,
   headCommit,
   isRepoRoot,
+  loadConfig,
   pathStatusCode,
   pushRemote,
   readCase,
@@ -56,7 +58,6 @@ import {
 } from '@aieval/core';
 import { getProvider } from '@aieval/agents';
 import { requireJudgeAgent, resolveJudgeEffort, resolveJudgeRoute } from '@aieval/evaluator';
-import { getSettings } from './settings';
 
 const log = createLogger('case-sync');
 
@@ -675,10 +676,13 @@ export function getCaseSyncStatus(): CaseSyncStatus {
  */
 function resolveSyncAgent(): SyncAgentResolution {
   try {
-    const settings = getSettings();
+    // 取**落盘那份**而不是 `getSettings()`：后者是出口形态，敏感头的值已被掩码；
+    // 拿它发请求等于把掩码串发给网关（同一个网关、两处身份的事实也就断了）。
+    const settings = loadConfig().settings;
     const route = resolveJudgeRoute();
     const kind = requireJudgeAgent({ defaultJudgeAgent: settings.defaultJudgeAgent, route });
-    const headers = settings.customHeaders ?? {};
+    // 与候选执行 / 评分同一个过滤器：禁用的条目留在设置里，但不进同步智能体的入参
+    const headers = enabledCustomHeaders(settings.customHeaders ?? {});
     return {
       ok: true,
       agent: {

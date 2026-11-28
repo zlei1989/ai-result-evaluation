@@ -10,7 +10,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { ServiceError, SETTINGS_DEFAULTS, normalizeModelRetries, type Provider, type Settings } from '@aieval/contracts';
+import { ServiceError, SETTINGS_DEFAULTS, normalizeCustomHeaders, normalizeModelRetries, type Provider, type Settings } from '@aieval/contracts';
 import { createLogger } from './logger';
 
 const log = createLogger('config-store');
@@ -86,6 +86,14 @@ function normalizeSettings(raw: unknown): Settings {
     if (source[key] !== undefined) normalized[key] = source[key];
   }
   normalized.modelRetries = normalizeModelRetries(normalized.modelRetries);
+  /**
+   * 自定义请求头把**历史形态**收进当前形状：落盘里 `名字 → 字符串`（没有开关时的那一代）在这里
+   * 升级成 `名字 → { value, enabled }`，缺 `enabled` 按启用。
+   *
+   * 只改形状、不校验：手改坏了的键名 / 值仍留给发送前的统一闸门（摘掉 + WARN），与改动前同一档
+   * 容忍度。设置页与适配器都只认当前形状，两处各兼容一遍迟早漂成「界面显示启用、发出去按停用」。
+   */
+  normalized.customHeaders = normalizeCustomHeaders(normalized.customHeaders);
   /**
    * MCP 预置项的**播种**：判据是「文件里**没有这个键**」，不是「值为空」。
    *

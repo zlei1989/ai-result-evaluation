@@ -18,7 +18,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SETTINGS_DEFAULTS, type Provider, type TestCase } from '@aieval/contracts';
+import { SETTINGS_DEFAULTS, type Provider, type Settings, type TestCase } from '@aieval/contracts';
 import {
   commitFile,
   headCommit,
@@ -118,7 +118,7 @@ function writeCaseFile(id: string, title: string): TestCase {
 
 /** 写设置：默认评分模型 + 默认评分智能体就是同步智能体的来源（用户口径 Q19 不新增配置面） */
 function seedSettings(
-  options: { judge?: boolean; customHeaders?: Record<string, string>; modelRetries?: number } = {},
+  options: { judge?: boolean; customHeaders?: Settings['customHeaders']; modelRetries?: number } = {},
 ): void {
   saveConfig({
     settings: {
@@ -301,11 +301,47 @@ describe('自定义请求头进同步智能体的入参', () => {
   it('设置里配了就带上同一张表', async () => {
     writeCaseFile('c-1', '用例一');
     runMock.mockResolvedValue(agentResult(messagesFor([['c-1.json', '补充用例']])));
-    seedSettings({ customHeaders: { 'X-Trace-Id': 'abc' } });
+    seedSettings({ customHeaders: { 'X-Trace-Id': { value: 'abc', enabled: true } } });
 
     await runCaseSync('commit');
 
     expect(runMock.mock.calls[0]?.[0]).toMatchObject({ requestHeaders: { 'X-Trace-Id': 'abc' } });
+  });
+
+  /**
+   * 禁用的条目留在设置里，但同步智能体是**同一个网关的另一个消费者**——把它带出去就是
+   * 「同一个网关、两处身份不同」。判据必须比对整张表（`toMatchObject` 只验含有的键，
+   * 多带一条也过得去）。
+   */
+  it('禁用的一条不进入参（与候选 / 评分同一个过滤器）', async () => {
+    writeCaseFile('c-3', '用例三');
+    runMock.mockResolvedValue(agentResult(messagesFor([['c-3.json', '补充用例']])));
+    seedSettings({
+      customHeaders: {
+        'X-Trace-Id': { value: 'abc', enabled: true },
+        'X-Team': { value: 'internal', enabled: false },
+      },
+    });
+
+    await runCaseSync('commit');
+
+    const input = runMock.mock.calls[0]?.[0] as { requestHeaders?: Record<string, string> };
+    expect(input.requestHeaders).toEqual({ 'X-Trace-Id': 'abc' });
+  });
+
+  /**
+   * 敏感值必须是**落盘原值**：`GET /api/settings` 回的是出口形态（掩码），同步这一处若图省事
+   * 复用它，就是把掩码串发给网关——网关侧看到的是「同一个头、另一个值」，而本地一切正常。
+   */
+  it('敏感头带的是落盘原值，不是设置页出口的掩码', async () => {
+    writeCaseFile('c-4', '用例四');
+    runMock.mockResolvedValue(agentResult(messagesFor([['c-4.json', '补充用例']])));
+    seedSettings({ customHeaders: { 'X-Api-Key': { value: 'gw-plain-secret-0006', enabled: true } } });
+
+    await runCaseSync('commit');
+
+    const input = runMock.mock.calls[0]?.[0] as { requestHeaders?: Record<string, string> };
+    expect(input.requestHeaders).toEqual({ 'X-Api-Key': 'gw-plain-secret-0006' });
   });
 
   it('没配 ⇒ 这一格根本不存在（不兜成空表）', async () => {

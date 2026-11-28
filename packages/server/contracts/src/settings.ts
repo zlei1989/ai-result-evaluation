@@ -23,9 +23,24 @@ export const CUSTOM_HEADER_KEY_MESSAGE = '请求头名只能含 HTTP 头名允�
 export const CUSTOM_HEADER_VALUE_MESSAGE = '请求头的值不能包含换行';
 
 /**
+ * 一条自定义请求头：值 + 是否启用。
+ *
+ * 开关状态与这条头**同生共死**（同一个条目里），不另存一张「停用名单」：两张表都要跟着
+ * 改名 / 删行同步，漏一处就是「表里有一条、网关没收到」或反过来的静默分家。
+ *
+ * `enabled: false` 的语义是**留着这条、这次不发**：删掉再复填会丢掉值（多半是密钥），
+ * 而「暂时不发」不该逼用户重新填一遍。
+ */
+export const CustomHeaderEntrySchema = z.object({
+  value: z.string().regex(CUSTOM_HEADER_VALUE_PATTERN, CUSTOM_HEADER_VALUE_MESSAGE),
+  enabled: z.boolean(),
+});
+export type CustomHeaderEntry = z.infer<typeof CustomHeaderEntrySchema>;
+
+/**
  * 挂到智能体**模型请求**上的自定义请求头（设置页「基础」Tab 那一张卡）。
  *
- * 形状为什么是一张 map 而不是一组 `[{name, value}]`：落盘与出站两侧的语义都是 HTTP 头，
+ * 形状为什么是一张 map 而不是一组 `[{name, value, enabled}]`：落盘与出站两侧的语义都是 HTTP 头，
  * 而 HTTP 头**同名只有一份**。用数组表示就让「界面两行、发出去一行」成了一个可以在界面上造出来、
  * 却在落盘文件里看不见的假象；map 把这件事提前到契约层——同名（含大小写不同）在 schema 就判非法。
  *
@@ -38,6 +53,9 @@ export const CUSTOM_HEADER_VALUE_MESSAGE = '请求头的值不能包含换行';
  * 大小写不敏感去重放在 schema 里而不是交给调用方：`X-Trace` 与 `x-trace` 在同一张表里
  * 是**两行**，发出去却只有一条——落盘与真实行为分家，而这种偏差在界面上完全看不见。
  *
+ * 落盘里 `名字 → 字符串` 的历史形态由读盘路径（core 的 `normalizeSettings` 调
+ * `normalizeCustomHeaders`）按「启用」升级成条目；本条 schema 只认当前形态。
+ *
  * ⚠️ 这条 schema 必须写在 `SettingsSchema` **之前**（后者在模块求值期就把它拼进对象）。
  * 同理，`settings.ts` 与 `custom-headers.ts` 之间有一条**求值期成立**的 import 环：环上两侧
  * 在求值期都只碰 zod、常量与函数声明（提升），谁先加载都成立；两个文件头各记了半边口径。
@@ -48,7 +66,7 @@ export const CustomHeadersSchema = z
       .string()
       .min(1, CUSTOM_HEADER_KEY_MESSAGE)
       .regex(MCP_HEADER_KEY_PATTERN, CUSTOM_HEADER_KEY_MESSAGE),
-    z.string().regex(CUSTOM_HEADER_VALUE_PATTERN, CUSTOM_HEADER_VALUE_MESSAGE),
+    CustomHeaderEntrySchema,
   )
   .refine(hasDistinctHeaderNames, { message: DUPLICATE_HEADER_NAME_MESSAGE });
 export type CustomHeaders = z.infer<typeof CustomHeadersSchema>;
@@ -57,7 +75,7 @@ export type CustomHeaders = z.infer<typeof CustomHeadersSchema>;
  * 表里的头名两两不同（忽略大小写）。用顶层函数声明交给 `refine`：求值期只需要这个名字，
  * 不必提前求出任何常量（理由见上面那条 schema 的「求值顺序」一句）。
  */
-function hasDistinctHeaderNames(headers: Record<string, string>): boolean {
+function hasDistinctHeaderNames(headers: Record<string, unknown>): boolean {
   const seen = new Set<string>();
   for (const key of Object.keys(headers)) {
     const folded = key.toLowerCase();
@@ -71,7 +89,7 @@ function hasDistinctHeaderNames(headers: Record<string, string>): boolean {
  * 两张表里**撞名的那个键**（后出现的那一个）；没有冲突回 `null`。界面拿它把那两行标红——
  * 只给一句「不能重复」的话，用户要自己在几行里找是哪两行。
  */
-export function customHeaderNameConflict(headers: Record<string, string>): string | null {
+export function customHeaderNameConflict(headers: Record<string, unknown>): string | null {
   const seen = new Set<string>();
   for (const key of Object.keys(headers)) {
     const folded = key.toLowerCase();
@@ -181,6 +199,8 @@ export const SettingsSchema = z.object({
    *
    * 四家智能体（cc / codex / dsh / pi）各用各的方言挂同一张表：契约只认这张**中性的** map，
    * 方言翻法留在各适配器里。作用面是「发往网关的那一次请求」——MCP / hosted 工具等子请求不在内。
+   * 交给适配器的入参只含 `enabled: true` 的条目（转换点唯一：`enabledCustomHeaders`）；
+   * 禁用条目留在这一格里，可以随时再打开，但一次都不出站。
    *
    * 这一格必须是**必填**（默认值 `{}`），理由与 `skills` 逐字相同：`normalizeSettings` 的键表取自
    * `SETTINGS_DEFAULTS`，缺了它，落盘的头表会在**读盘时被静默丢掉**。与 `mcpServers` 不同的是
@@ -273,7 +293,8 @@ export const SETTINGS_DEFAULTS: Settings = {
 
 /**
  * **出口形态**：`GET /api/settings` 与所有下行响应回的形状。
- * 与落盘形态**同形不同值**——`env` / `headers` 里键名命中敏感模式的值已掩码，其余逐字原样。
+ * 与落盘形态**同形不同值**——`env` / `headers` 里键名命中敏感模式的值已掩码，自定义请求头的
+ * `value` 同样按自己的键名判；`enabled` 不做任何改写，其余逐字原样。
  * 为什么不照 `ProviderView` 那样 omit 掉明文那一格：设置里的密钥藏在 `env` / `headers` 的**值**里，
  * 整格 omit 会连非敏感值（`NODE_ENV`、`Accept`）一起丢掉，那是另一句假话。
  * 所以「出口不含明文」这条不变量由 `toSettingsView` + 出口守卫（新增用例）承担，不由类型承担。

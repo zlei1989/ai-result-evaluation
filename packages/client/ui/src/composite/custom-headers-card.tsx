@@ -1,10 +1,10 @@
 'use client';
 
 /**
- * 「自定义请求头」卡：一张可增删的两列表（左键名 / 右键值），一个「保存」。
+ * 「自定义请求头」卡：一张可增删的两列表（左键名 / 右键值），每行一个启停开关，一个「保存」。
  * 纯展示：不调接口，保存走 `onSave`；异步与错误提示留在调用方（本组件不认识 `message`）。
  *
- * 六个刻意的取舍：
+ * 七个刻意的取舍：
  *   1. **必须显式保存**（与「界面主题」那种一改就落的开关不同）：这里一次要填好几行，逐行落盘会让
  *      「填了一半的名字」先被保存、再被自己下一击覆盖；而且用户改完半张表之前不该被发到网关。
  *      代价是「改了没点保存」——所以「保存」在有未保存改动时是主按钮，「还原」负责把那半张表扔掉。
@@ -18,7 +18,10 @@
  *   5. **进入编辑时以服务端那份为准**（`headers` 变了一次就重灌一次）：保存后会拿到新的一份
  *      （含掩码），重灌让「已保存」这个词与界面上的内容始终对得上。判据是 `headers` 的**内容**而不是
  *      对象引用——父组件每次渲染都可能给出新对象。
- *   6. **按钮一律 `autoInsertSpace={false}`**：antd 默认给两个汉字之间插一个空格，渲染成 `保 存`，
+ *   6. **禁用 ≠ 删除**：开关关掉的条目仍然保存（`enabled: false`）且可继续编辑，只是不会被发出去。
+ *      删掉再复填会丢掉值（多半是密钥），而「暂时不发」不该逼用户重新填一遍；因此 `enabled`
+ *      必须是保存载荷的一部分，也是一处会让「保存」变可点的改动。
+ *   7. **按钮一律 `autoInsertSpace={false}`**：antd 默认给两个汉字之间插一个空格，渲染成 `保 存`，
  *      可访问名随之不再等于文案，按名字定位按钮也会失配。
  *
  * 「每一行一个 `id`」是渲染的稳定键：删掉中间一行时 key 不能变，否则 antd 的输入框会串行
@@ -26,7 +29,7 @@
  */
 import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Alert, Button, Card, Flex, Input, Typography } from 'antd';
+import { Alert, Button, Card, Flex, Input, Switch, Tooltip, Typography } from 'antd';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import {
   CUSTOM_HEADER_KEY_MESSAGE,
@@ -40,6 +43,7 @@ interface HeaderRow {
   id: number;
   name: string;
   value: string;
+  enabled: boolean;
 }
 
 export interface CustomHeadersCardProps {
@@ -53,7 +57,24 @@ export interface CustomHeadersCardProps {
 
 /** 把落盘那份转成编辑行（顺序即 map 的插入顺序，稳定） */
 function rowsOf(headers: CustomHeaders): HeaderRow[] {
-  return Object.entries(headers).map(([name, value], index) => ({ id: index, name, value }));
+  return Object.entries(headers).map(([name, entry], index) => ({
+    id: index,
+    name,
+    value: entry.value,
+    enabled: entry.enabled,
+  }));
+}
+
+/**
+ * 表的指纹：只看内容与顺序，且不受条目里属性书写顺序影响（服务端 JSON 里 `{enabled, value}`
+ * 与本地构造的 `{value, enabled}` 是同一张表）。
+ *
+ * 用于两个判断：「服务端那份变了」与「草稿真改了」。判据必须是内容——父组件每次渲染都给新对象，
+ * 按引用比会在用户打字中途把表清空；而直接 `JSON.stringify` 又会把属性顺序当成改动，
+ * 刚打开页面就点亮「保存」。
+ */
+function fingerprint(headers: CustomHeaders): string {
+  return JSON.stringify(Object.entries(headers).map(([name, entry]) => [name, entry.value, entry.enabled]));
 }
 
 /**
@@ -95,10 +116,10 @@ export function CustomHeadersCard({ headers, saving, onSave }: CustomHeadersCard
 
   // 服务端那份变了（打开页面 / 保存之后回包）⇒ 重灌。判据是**内容**：父组件每次渲染都给新对象，
   // 按引用比会在用户打字中途被清空（与 `ProviderFormModal` 的「重灌只依赖 id」同一条理由）
-  const savedJson = JSON.stringify(headers);
-  const lastSaved = useRef(savedJson);
-  if (lastSaved.current !== savedJson) {
-    lastSaved.current = savedJson;
+  const savedFingerprint = fingerprint(headers);
+  const lastSaved = useRef(savedFingerprint);
+  if (lastSaved.current !== savedFingerprint) {
+    lastSaved.current = savedFingerprint;
     setRows(rowsOf(headers));
   }
 
@@ -108,7 +129,7 @@ export function CustomHeadersCard({ headers, saving, onSave }: CustomHeadersCard
   const addRow = (): void => {
     const id = nextId.current;
     nextId.current += 1;
-    setRows((current) => [...current, { id, name: '', value: '' }]);
+    setRows((current) => [...current, { id, name: '', value: '', enabled: true }]);
   };
   const removeRow = (id: number): void => {
     setRows((current) => current.filter((row) => row.id !== id));
@@ -135,9 +156,9 @@ export function CustomHeadersCard({ headers, saving, onSave }: CustomHeadersCard
   const draft: CustomHeaders = {};
   for (const row of rows) {
     if (row.name === '' && row.value === '') continue;
-    draft[row.name] = row.value;
+    draft[row.name] = { value: row.value, enabled: row.enabled };
   }
-  const dirty = JSON.stringify(draft) !== savedJson;
+  const dirty = fingerprint(draft) !== savedFingerprint;
   const canSave = !saving && !hasInvalid && dirty;
 
   return (
@@ -183,8 +204,9 @@ export function CustomHeadersCard({ headers, saving, onSave }: CustomHeadersCard
     >
       <Flex vertical gap={8}>
         <Typography.Text type="secondary">
-          这几条头会挂到四家智能体发往网关的每一次模型请求上（不含 MCP 等子请求）。键名里带 key / token /
-          secret / password / auth 的值不回显，界面上看到的是掩码——按原样保存即可，留空同样表示「不改」。
+          这几条头会挂到四家智能体发往网关的每一次模型请求上（不含 MCP 等子请求）。关掉某一行的开关，
+          这一条会留在表里、但不会发给网关。键名里带 key / token / secret / password / auth 的值不回显，
+          界面上看到的是掩码——按原样保存即可，留空同样表示「不改」。
         </Typography.Text>
         {hasInvalid && (
           <Alert type="warning" showIcon title="有填了一半或不合法的行：改掉之后才能保存（保存会替换整张表）" />
@@ -215,16 +237,30 @@ export function CustomHeadersCard({ headers, saving, onSave }: CustomHeadersCard
                 aria-label={`第 ${rows.indexOf(row) + 1} 行的键值`}
                 onChange={(event) => update(row.id, { value: event.target.value })}
               />
-              <Button
-                type="text"
-                size="small"
-                danger
-                icon={<DeleteOutlined />}
-                aria-label={`删除第 ${rows.indexOf(row) + 1} 行`}
-                autoInsertSpace={false}
-                disabled={saving}
-                onClick={() => removeRow(row.id)}
-              />
+              {/* 启停开关与删除按钮成组、贴着输入框上沿：键名那列出错时会长出一行红字，
+                  外层 `align="start"` 保证这组仍与两个输入框对齐，而不是被那行红字顶到中间 */}
+              <Flex align="center" gap={8}>
+                <Tooltip title={row.enabled ? '会随模型请求发给网关' : '已禁用：保留在表里，不会发给网关'}>
+                  <Switch
+                    size="small"
+                    checked={row.enabled}
+                    disabled={saving}
+                    // 可访问名带上行号：多行各有开关，只念「开关」的话屏读器与按名字定位的用例都分不出是哪一行
+                    aria-label={`第 ${rows.indexOf(row) + 1} 行是否启用`}
+                    onChange={(checked) => update(row.id, { enabled: checked })}
+                  />
+                </Tooltip>
+                <Button
+                  type="text"
+                  size="small"
+                  danger
+                  icon={<DeleteOutlined />}
+                  aria-label={`删除第 ${rows.indexOf(row) + 1} 行`}
+                  autoInsertSpace={false}
+                  disabled={saving}
+                  onClick={() => removeRow(row.id)}
+                />
+              </Flex>
             </Flex>
           ))
         )}
