@@ -379,6 +379,18 @@ export const EvalCandidateSchema = z.object({
    */
   effort: z.string().min(1).optional(),
   /**
+   * 这个候选**要不要在模型请求里带 Web Search 工具**（候选级开关）。
+   *
+   * **可选**：老 `run.json` 没有这一格，必填会让 `listRuns()` 静默跳过那一轮
+   * （与 `attempts` / `effort` / `error.stage` 同一条理由）。**缺席读作关闭**——
+   * 语义上没有「未指定」这一档：开关只有开 / 关，关就是「不要这个工具」。
+   * 新建候选由服务端显式写布尔值；旧数据缺席时由编排层按 `false` 传给适配器。
+   *
+   * 它只控制 **search** 工具（cc 的 `WebSearch`、codex / dsh / openclaw 的 `web_search`），
+   * **不含** `WebFetch` / `web_fetch`；能不能真的搜到由模型供应商支持决定。
+   */
+  webSearch: z.boolean().optional(),
+  /**
    * 这个候选的**流式增量观测**：跑这个候选时到底有没有、有多少条增量帧。
    *
    * 为什么需要它：增量帧**只广播不落盘**（`messages.jsonl` 里只有快照）⇒ 「本次有没有真的收到逐字流」
@@ -613,6 +625,14 @@ export const RunCreateSchema = z.object({
          * 不声明的话表单提交的强度会被**静默丢弃**（不是 400），服务端永远收不到它。
          */
         effort: z.string().min(1).optional(),
+        /**
+         * 这个候选要不要在模型请求里带 Web Search 工具（可选；缺省 = 关闭）。
+         *
+         * **必须显式声明**：zod 3 的 `z.object` 默认 strip 未知键，不声明的话表单提交的开关会被
+         * **静默丢弃**（不是 400），于是「界面打开了、跑起来却没有搜索工具」是一种没有报错的坏形状。
+         * 与 `effort` 同一条处置；缺省值由 api 的 `resolveRunCandidates` 归一成 `false`。
+         */
+        webSearch: z.boolean().optional(),
       }),
     )
     .min(1),
@@ -735,7 +755,8 @@ export function hasLiveCandidates(run: EvalRun): boolean {
 }
 
 /**
- * 编辑交回的这个候选与现有行还是不是同一件事（`agentKind` / `providerId` / `modelId` / `effort` 逐字比较）。
+ * 编辑交回的这个候选与现有行还是不是同一件事
+ * （`agentKind` / `providerId` / `modelId` / `effort` / `webSearch` 逐字比较）。
  *
  * 为什么它必须在 contracts：这条判据有两个消费方——服务端的 `planRunUpdate` 用它决定重置哪一行，
  * 编辑表单用它**事先算出本次会作废哪几行**（保存前的确认框）。两处各写一份必然漂移，
@@ -755,17 +776,25 @@ export function hasLiveCandidates(run: EvalRun): boolean {
  * 显示「默认」档），连同这个候选的 `score` / `diff` / 计量与 `attempts` 一起归零——用户看到的分数
  * 当场消失。本仓的编辑表单有一道保存前确认框会点名这些行（`invalidatedCandidates` 用的就是这条判据），
  * 而**不回声 effort 的客户端**没有那道提示：它的丢分是静默的。
+ *
+ * **Web Search（`webSearch`）**：开关是**被评对象**的一部分（带不带搜索工具跑的是另一次评测），
+ * 但它的「没给」与 `effort` 的「没给」语义不同——**缺席读作关闭**（开关只有两态，没有「未指定」）。
+ * 故两侧都归一成 `?? false` 再比：旧 `run.json` 缺这一格与显式 `false` 是同一件事，
+ * 一次什么都没改的保存不会误作废那一行；而 `true ↔ false` 算改了，与强度同一条安全方向。
+ * 不回传这一格的客户端同样有代价：一个已开着 Web Search 的候选会被判成「改成了关闭」并原地重置。
  */
 export function isSameCandidateTarget(
   candidate: EvalCandidate,
-  next: { agentKind: AgentKind; providerId: string; modelId: string; effort?: string },
+  next: { agentKind: AgentKind; providerId: string; modelId: string; effort?: string; webSearch?: boolean },
 ): boolean {
   return (
     candidate.agentKind === next.agentKind &&
     candidate.providerId === next.providerId &&
     candidate.modelId === next.modelId &&
     // `?? null` 把 undefined 与「缺这一格」并成同一格：两者都是「没指定档位」，不该被当成两种状态
-    (candidate.effort ?? null) === (next.effort ?? null)
+    (candidate.effort ?? null) === (next.effort ?? null) &&
+    // 开关只有两态：缺席 = 关闭，故 `?? false` 把老数据与显式 false 并成同一格
+    (candidate.webSearch ?? false) === (next.webSearch ?? false)
   );
 }
 

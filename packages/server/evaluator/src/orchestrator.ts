@@ -1928,6 +1928,9 @@ async function runCandidateAttempt(runId: string, candidateId: string): Promise<
     // 由厂商 / 模型默认决定；传一个 undefined 会让某些 SDK 自己拼参数时出错，
     // 所以「没选」在这里就是**没有这个键**。
     ...(candidate.effort === undefined ? {} : { effort: candidate.effort }),
+    // 候选级 Web Search：**候选执行永远显式表态**（老候选缺席读作 false）——
+    // 「关闭就必须隐藏」不能依赖厂商默认值；评分 / 用例同步两处不传，保持各自既有行为。
+    webSearch: candidate.webSearch ?? false,
     route: {
       protocolType: providerRecord.protocolType,
       baseUrl: providerRecord.baseUrl,
@@ -3327,6 +3330,9 @@ async function followUpAttempt(input: FollowUpAttemptInput): Promise<void> {
     // 追问的正文由编排层拼好（人话 + 附件清单）——适配器只认文本
     prompt: plan.prompt,
     ...(candidate.effort === undefined ? {} : { effort: candidate.effort }),
+    // 候选级 Web Search：**候选执行永远显式表态**（老候选缺席读作 false）——
+    // 「关闭就必须隐藏」不能依赖厂商默认值；评分 / 用例同步两处不传，保持各自既有行为。
+    webSearch: candidate.webSearch ?? false,
     route: {
       protocolType: providerRecord.protocolType,
       baseUrl: providerRecord.baseUrl,

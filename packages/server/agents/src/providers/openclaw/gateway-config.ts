@@ -29,6 +29,12 @@ export interface OpenClawEnvironment {
   skills?: SkillRef[];
   /** host 自己的 skills 落点（物化目录）；无 skills 时为 null */
   skillsDir: string | null;
+  /**
+   * 候选级 Web Search 开关（`AgentRunInput.webSearch`）。host 级别的 `tools.deny` 会因此不同
+   * ⇒ 它必须进**环境键**：不同开关的 run 不能复用同一个 host（否则一行的放行会漏给另一行）。
+   * `undefined` / `false` 都保持既有 deny（含 `web_search`）。
+   */
+  webSearch?: boolean;
 }
 
 /** 本仓统一的 provider id：只在本适配器生成的配置里出现，不会与厂商内建 id 冲突 */
@@ -108,7 +114,7 @@ function skillsFingerprint(skills: readonly SkillRef[] | undefined): string {
 
 /** 环境键：所有「会改变 Gateway 行为」的输入；密钥只以哈希出现 */
 export function openClawEnvironmentKey(env: OpenClawEnvironment): string {
-  const permission = openClawPermissionOptions(env.permission);
+  const permission = openClawPermissionOptions(env.permission, env.webSearch);
   const payload = {
     protocolType: env.route.protocolType,
     baseUrl: openClawBaseUrl(env.route),
@@ -117,6 +123,8 @@ export function openClawEnvironmentKey(env: OpenClawEnvironment): string {
     contextWindow: env.route.contextWindow ?? null,
     maxOutputTokens: env.route.maxOutputTokens ?? null,
     permission: env.permission,
+    // 显式写这一格：`toolDeny` 已经随开关不同，但环境键的语义要一眼读得出来「开关也是身份的一部分」
+    webSearch: env.webSearch ?? false,
     toolDeny: permission.toolDeny,
     mcpServers: env.mcpServers ?? null,
     skills: skillsFingerprint(env.skills),
@@ -129,7 +137,7 @@ export function openClawEnvironmentKey(env: OpenClawEnvironment): string {
  * `hostDir` 提供 workspace / skills 落点；`cwd` 由每个 session 单独给，不写进默认 workspace。
  */
 export function buildOpenClawGatewayConfig(env: OpenClawEnvironment, hostDir: string): Record<string, unknown> {
-  const permission = openClawPermissionOptions(env.permission);
+  const permission = openClawPermissionOptions(env.permission, env.webSearch);
   const mcpServers = toOpenClawMcpServers(env.mcpServers);
   const skillNames = (env.skills ?? []).map((skill) => skill.name);
   return {

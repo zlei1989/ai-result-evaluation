@@ -502,13 +502,15 @@ function buildFinalize(run: OpenClawRunContext): TurnFinalize {
 
 /** 一次 run 的入口 */
 async function runOpenClaw(input: AgentRunInput, context: TurnContext): Promise<TurnStart> {
-  const permission = openClawPermissionOptions(input.permission);
+  const permission = openClawPermissionOptions(input.permission, input.webSearch);
   if (input.modelRetries !== undefined) {
     logger.warn('OpenClaw Gateway 没有 per-run 重试 RPC：本次忽略 modelRetries，使用厂商默认', { modelRetries: input.modelRetries });
   }
   const environment: OpenClawEnvironment = {
     route: input.route,
     permission: input.permission,
+    // 候选级 Web Search：决定 host 配置的 tools.deny，也进环境键（不同开关不能复用同一 host）
+    ...(input.webSearch === undefined ? {} : { webSearch: input.webSearch }),
     ...(input.requestHeaders === undefined ? {} : { requestHeaders: input.requestHeaders }),
     ...(input.mcpServers === undefined ? {} : { mcpServers: input.mcpServers }),
     ...(input.skills === undefined ? {} : { skills: input.skills }),
@@ -661,6 +663,12 @@ export const openClawProvider: AgentProvider = {
     },
     needsMessagesForReasoningEvidence: true,
     reasoningEfforts: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+    /**
+     * managed `web_search` 由 Gateway 提供：候选开关打开时从 host 配置的 `tools.deny` 里移除，
+     * 关闭 / 未表态时保持 deny。⚠️ 真正搜索需要 host 的 `tools.web.search.provider`（本仓不配），
+     * 未配时工具在表里但执行会失败——由「需要模型供应商支持」提示兜住。
+     */
+    webSearch: true,
   },
   async run(input: AgentRunInput): Promise<AgentRunResult> {
     return runTurn(input, {

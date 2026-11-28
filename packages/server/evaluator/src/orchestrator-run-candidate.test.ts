@@ -95,6 +95,25 @@ describe('runCandidate：八步时序与落盘', { timeout: TEST_TIMEOUT_MS }, (
     expect(fakeAgents.calls[1]?.effort).toBeUndefined();
   });
 
+  /**
+   * Web Search 是**候选上的开关**，且候选执行**永远显式表态**：开关 true 就交给适配器 true，
+   * 老候选缺席则交给 false（不是 undefined）。漏掉这一步时适配器走「未表态」分支——
+   * 界面关着的候选照样带着厂商默认搜索工具，而两端都不报错。
+   */
+  it('候选上的 webSearch 到达适配器输入：true / 缺席（读作 false）都显式给布尔', async () => {
+    const { run } = seedRunnableRun({ candidateCount: 1, executionMode: 'parallel' });
+    const candidateId = run.candidates[0]?.id ?? '';
+    saveRun({ ...getRun(run.id), candidates: getRun(run.id).candidates.map((candidate) => (candidate.id === candidateId ? { ...candidate, webSearch: true } : candidate)) });
+
+    await runCandidate(run.id, candidateId);
+    expect(fakeAgents.calls[0]?.webSearch).toBe(true);
+
+    // 对照：老候选没有这一格 ⇒ 编排层显式交 false，而不是把「没表态」漏给适配器
+    const bare = seedRunnableRun({ candidateCount: 1, executionMode: 'parallel' });
+    await runCandidate(bare.run.id, bare.run.candidates[0]?.id ?? '');
+    expect(fakeAgents.calls[1]?.webSearch).toBe(false);
+  });
+
   it('组装给适配器的 route 带上供应商清单里那条模型的窗口与输出上限', async () => {
     const { run } = seedRunnableRun({ candidateCount: 1, executionMode: 'parallel' });
     // 模型属性在运行时现读（与 baseUrl 同口径），所以改在 runCandidate 之前即可生效

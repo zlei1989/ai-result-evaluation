@@ -316,6 +316,21 @@ export interface AgentRunInput {
    */
   effort?: string;
   /**
+   * 要不要在本次模型请求里带 **Web Search 工具**（候选级开关）。**可选三态**：
+   *   · `true` —— 要求带搜索工具（cc 的 `WebSearch`、codex / dsh / openclaw 的 `web_search`）；
+   *   · `false` —— 明确不要，各适配器必须把它从工具面里摘掉；
+   *   · 缺席 —— **不表态**：保持这家原有的行为（评分 / 用例同步两处不传，因此行为逐字不变）。
+   *
+   * 候选执行（首跑与追问）**永远显式给 true / false**（快照里缺席读作 false）；
+   * 故「关掉必须隐藏」不依赖厂商默认值。作用域只有 **search** 工具，不含
+   * `WebFetch` / `web_fetch`——那两件是取页面，不是搜索。
+   *
+   * ⚠️ **这是一份「要求」，不是「保证搜得到」**：cc 非 Claude 模型、codex 自定义网关、
+   * dsh 缺搜索凭据、openclaw 未配 `tools.web.search.provider` 时，工具可能进表但执行报错。
+   * 结构上没有这件工具的家（今天的 pi）收到 `true` 必须**响亮拒绝**，不许静默忽略。
+   */
+  webSearch?: boolean;
+  /**
    * 看门狗：两级**静止**上限（毫秒）。**可选、缺省常亮**（空闲 180 s / 单轮 600 s，见 `turn.ts`）。
    *
    * 语义是「本次运行还在动吗」，**不是**工作时长上限——「执行不限时间」这条口径不变：
@@ -623,6 +638,16 @@ export interface AgentProviderMetadata {
    * dsh = `llm-deepseek` 的 `reasoningEffort` schema（只认四档）。
    */
   reasoningEfforts: readonly string[];
+  /**
+   * 这一家**有没有内置 Web Search 工具**（静态能力）。`false` ⇒ 界面把候选的开关置灰、
+   * API 拒绝 `webSearch: true`、适配器收到 `true` 也响亮拒绝。
+   *
+   * 它回答的只是「工具在不在」，**不是「搜索一定成功」**：dsh 的 `web_search` 需要搜索凭据、
+   * openclaw 的 `web_search` 需要 host 配置 provider、cc 的非 Claude 模型与 codex 的网关也可能
+   * 不兑现 hosted 工具。那些边界写在列头提示与各家文档里，不塞进这一格（否则一个供应商配置
+   * 缺失会让「这一家有没有这件工具」这个静态事实跟着漂）。
+   */
+  webSearch: boolean;
 }
 
 /** 一次运行的接口是函数而非类实例：编排层只按 kind 解析并调用 */

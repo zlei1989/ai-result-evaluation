@@ -44,14 +44,14 @@
 - **`RunUpdateSchema` = `RunCreateSchema.extend({ rows: …element.extend({ id }).array().min(1) })`——派生而非手抄**（手抄的那份在创建侧新增可选字段时会静默剥掉它）；`RunCreateSchema` 不受编辑影响（创建路径不带 id，服务端也不读它）。
 - **`PUT /api/runs/{runId}`（不是 PATCH）**：payload 的语义就是「这一轮应当长成什么样」。
 - `hasLiveCandidates(run)`：轮级 `running` 或任一候选 `preparing` / `running` / `judging`。**编辑与删除共用这一条**（做 `canEditRun` / `canDeleteRun` 是假一对）。轮级状态也要看：`startRun` 把 `running` **同步**落库、而候选要等各自的任务起来才翻状态，中间那一拍只有轮级状态能反映「已经在跑了」。
-- `isSameCandidateTarget(row, next)`：`agentKind` / `providerId` / `modelId` / `effort` 逐字比较（`effort` 两侧 `?? null`——`undefined` 与「缺这一格」并成同一格）。`providerName` / `baseUrl` 是服务端快照**不入判据**（改个供应商名字不该把已经跑出来的成绩打掉）；**强度参与判定，且「一侧没给」算改了**：编辑载荷是候选的**全量替换**，「这一格没有」只能读成「未指定档位」——宁可多重置一行，也不能静默保留一个用户已经改过的档位跑出来的分。两个消费方（服务端 `planRunUpdate` 决定重置哪一个候选、编辑表单事先算出会作废哪几行）各写一份的漂移症状是「确认框说会作废 2 个候选，实际作废了 1 行」——那正是用户唯一能核对的地方。
+- `isSameCandidateTarget(row, next)`：`agentKind` / `providerId` / `modelId` / `effort` / `webSearch` 逐字比较（`effort` 两侧 `?? null`——`undefined` 与「缺这一格」并成同一格；`webSearch` 两侧 `?? false`——开关只有两态，缺席读作关闭）。`providerName` / `baseUrl` 是服务端快照**不入判据**（改个供应商名字不该把已经跑出来的成绩打掉）；**强度参与判定，且「一侧没给」算改了**：编辑载荷是候选的**全量替换**，「这一格没有」只能读成「未指定档位」——宁可多重置一行，也不能静默保留一个用户已经改过的档位跑出来的分。两个消费方（服务端 `planRunUpdate` 决定重置哪一个候选、编辑表单事先算出会作废哪几行）各写一份的漂移症状是「确认框说会作废 2 个候选，实际作废了 1 行」——那正是用户唯一能核对的地方。Web Search 同样参与判定，但缺席与 false 同义：老快照缺这一格时，一次什么都没改的保存不会误作废那一行。
 - **行对齐规则（候选 id 是唯一对齐键）**：带 id 且命中 ⇒ 原地更新；带 id 但**不命中** ⇒ `NOT_FOUND`「该评测里没有这个候选（…）」**不静默当新行**；带 id 且在**同一入参里出现两次** ⇒ `INVALID_QUERY`「编辑入参里重复引用了同一行（…）：每个候选只能出现一次」（与「未知 id」是同一处的孪生检查）；不带 id ⇒ 新行；现有行不在 patch 里 ⇒ 删除。
 - **逐行处置表**：
 
 | 编辑动作 | 候选快照 | 该候选的磁盘产物 |
 |---|---|---|
 | 只改执行模式 / 只改「使用智能体评分」/ 只改备注 | **一行都不动** | 不动 |
-| 改某个候选的 agent / 模型 / 强度 | 该候选**原地重置**：`status → 'pending'`、`baselineCommit → ''`、`tokens / turns / durationMs / diff / score / error → null`、`attempts → 0`、`effort` 按新值重建（缺省即不写键——界面从此显示「未指定」） | 不动（重跑时既有机制清：`prepareCandidateWorkspace` 清 `workspace/`、`.agenthome/`、`.judgehome/`） |
+| 改某个候选的 agent / 模型 / 强度 / Web Search | 该候选**原地重置**：`status → 'pending'`、`baselineCommit → ''`、`tokens / turns / durationMs / diff / score / error → null`、`attempts → 0`、`effort` 按新值重建（缺省即不写键——界面从此显示「未指定」）、`webSearch` 按新值重建（两态，缺省即 false） | 不动（重跑时既有机制清：`prepareCandidateWorkspace` 清 `workspace/`、`.agenthome/`、`.judgehome/`） |
 | 新增一行 | 新 `candidateId`（`randomUUID`）+ `branch = test/{candidateId}` + `workspacePath` 按 `run.workspaceBase` 现算；`providerName` / `baseUrl` 由服务端快照 | 无（首次 prepare 时建） |
 | 删掉一行 | 从快照移除 | **不动**（孤儿目录留给整轮删除时回收） |
 | 换来用例 | 重取七格快照（`caseId` + 标题 / `repoPath` / `repoBranch` / `commitHash` / `rubric` / `includeSteps`）+ **所有行**按「原地重置」处理 | 同上 |

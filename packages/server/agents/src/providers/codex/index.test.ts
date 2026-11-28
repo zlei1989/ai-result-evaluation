@@ -193,6 +193,17 @@ describe('注入落点：线程参数、权限档、结构化输出、档位', (
     expect(turnParams.input).toEqual([{ type: 'text', text: '把 README 的标题改成「示例项目」，然后结束。', text_elements: [] }]);
   });
 
+  it('候选级 Web Search=true 一路传到 `thread/start` 的顶层 `web_search: cached`', async () => {
+    const server = wire({ notifications: [turnCompleted({ id: 'turn-1' }, { threadId: MAIN })] });
+    await codexProvider.run(createRunInput({ webSearch: true }));
+    const threadParams = server.stats.requests[1]?.params as { config: Record<string, unknown> };
+    expect(threadParams.config['web_search']).toBe('cached');
+    // 对照：不传（评分 / 用例同步那两处）仍是既有行为
+    const bare = wire({ notifications: [turnCompleted({ id: 'turn-1' }, { threadId: MAIN })] });
+    await codexProvider.run(createRunInput());
+    expect((bare.stats.requests[1]?.params as { config: Record<string, unknown> }).config['web_search']).toBe('disabled');
+  });
+
   /**
    * 权限档按阶段分给：候选要能改代码、评审者只能看。
    *
@@ -1392,6 +1403,17 @@ describe('纯函数：配置构造', () => {
     expect(providerOf(buildCodexConfig('https://gw/v1', { requestRetries: 10 }))['request_max_retries']).toBe(10);
     // 0 = 不重试：同样不许被兜底吞成默认值
     expect(providerOf(buildCodexConfig('https://gw/v1', { requestRetries: 0 }))['request_max_retries']).toBe(0);
+  });
+
+  /**
+   * Web Search 开关的**两档落点**：显式 true ⇒ 顶层 `web_search: 'cached'`（hosted 工具进请求体）；
+   * false / 未表态 ⇒ `'disabled'`（既有行为）。三态必须分得开：未表态若也落 `'cached'`，
+   * 评分与用例同步两处会凭空多出一件 hosted 工具；显式 false 若落 `'cached'`，用户关掉的搜索又回来了。
+   */
+  it('Web Search：显式 true 才落 `cached`，false / 未表态都落 `disabled`', () => {
+    expect(buildCodexConfig('https://gw/v1')['web_search']).toBe('disabled');
+    expect(buildCodexConfig('https://gw/v1', { webSearch: false })['web_search']).toBe('disabled');
+    expect(buildCodexConfig('https://gw/v1', { webSearch: true })['web_search']).toBe('cached');
   });
 
   /**

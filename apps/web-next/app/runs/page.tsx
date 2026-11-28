@@ -375,7 +375,7 @@ function RunsPage(): ReactNode {
    * 不能把「还没读到设置」显示成「你没配」。
    */
   const { settings } = useSettings();
-  const { optionsFor, capabilityOf, messageCapabilityOf, turnInjectionOf } = useRunModelOptions();
+  const { optionsFor, capabilityOf, webSearchOf, messageCapabilityOf, turnInjectionOf } = useRunModelOptions();
   const { create, isCreating } = useCreateRun();
   const { update, isUpdating } = useUpdateRun();
   const { remove, isDeleting } = useDeleteRun();
@@ -751,8 +751,8 @@ function RunsPage(): ReactNode {
    * **显式剥掉 `id`**（不依赖 zod 对未知键的静默剥离）：创建路径不接受行身份这件事必须写在
    * 这里看得见的地方——靠 `RunCreateSchema` 的 strip 是隐式的，将来谁把 schema 改成 strict
    * 就会在运行期多出一堆 400。
-   * `effort` 必须一起带上：契约显式声明了这一格，漏掉就是静默丢掉用户选的思考强度；
-   * `note` 同理——它在契约里是可选键，类型不会提醒，漏掉就是「界面填了备注、落库却没有」。
+   * `effort` / `webSearch` 必须一起带上：契约显式声明了这两格，漏掉就是静默丢掉用户选的
+   * 思考强度 / 网络搜索开关；`note` 同理——它在契约里是可选键，类型不会提醒，漏掉就是「界面填了备注、落库却没有」。
    */
   const handleCreate = async (values: RunFormValues): Promise<void> => {
     const input: RunCreate = {
@@ -762,9 +762,10 @@ function RunsPage(): ReactNode {
       useAgentJudge: values.useAgentJudge,
       askUser: values.askUser,
       injectMessages: values.injectMessages,
-      // 三个必填字段与 effort 保持同一行：`runs-page-wiring.test.ts` 按这一串文本钉住「创建路径重映射过」
+      // 两个必填字段、effort 与 webSearch 保持同一行：`runs-page-wiring.test.ts` 按这一串文本钉住「创建路径重映射过」
       candidates: values.candidates.map((row) => ({
         agentKind: row.agentKind, providerId: row.providerId, modelId: row.modelId, effort: row.effort,
+        webSearch: row.webSearch,
       })),
     };
     try {
@@ -962,6 +963,7 @@ function RunsPage(): ReactNode {
         // 两个面板同此口径（与本页 `judgeAgentConfigured` 的「未知 ≠ 没配」同源）。
         cases={cases}
         modelOptionsFor={optionsFor}
+        webSearchSupportedFor={webSearchOf}
         judgeAgentConfigured={settings === undefined ? undefined : settings.defaultJudgeAgent !== null}
         saving={isCreating}
         onSubmit={(values) => void handleCreate(values)}
@@ -977,6 +979,7 @@ function RunsPage(): ReactNode {
         // 同上面那一处：`cases` 未知时原样传 undefined（直开 / 刷新编辑链接时它常比快照后到）
         cases={cases}
         modelOptionsFor={optionsFor}
+        webSearchSupportedFor={webSearchOf}
         judgeAgentConfigured={settings === undefined ? undefined : settings.defaultJudgeAgent !== null}
         saving={isUpdating}
         // **直接交函数，不写成 `(values) => void handleUpdate(values)`**：`void` 让箭头函数返回

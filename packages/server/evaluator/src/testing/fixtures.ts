@@ -555,6 +555,11 @@ export interface FakeAgentCall {
   /** 实际交给适配器的思考强度（未选则 undefined）：与窗口同理，漏传是静默的（模型按默认档跑） */
   effort?: string;
   /**
+   * 实际交给适配器的 Web Search 开关（候选执行**永远显式** true / false；评分 / 同步不传）。
+   * 漏传这一格时适配器会按「未表态」走厂商默认——候选开关就静默失效了，故必须记录。
+   */
+  webSearch?: boolean;
+  /**
    * 实际交给适配器的提示词（原样记下）。
    * 为什么必须记录：「拼出提示词」与「拼出来的那一份真的被送进 `run()`」是两件事，
    * 而智能体评分通路的全部理由（基线、按需读、只读）都只在这份文本里——不记录它，
@@ -967,6 +972,7 @@ const FAKE_PROVIDER_METADATA = {
     // `thinking: { type: 'disabled' }`、codex 的走 `none`）。编排层不读它（交集在 api 层算），
     // 但填成一份万能表会让「假 provider 与真注册表逐格一致」这条前提在审计时看不出破绽。
     reasoningEfforts: ['off', 'low', 'medium', 'high', 'xhigh', 'max'],
+    webSearch: true,
     /**
      * 注入面声明：照**真值**填（MCP 与 skill 两条下发通路都通）。编排层不读它，
      * 但「假 provider 与真注册表逐格一致」是这份夹具的前提——填一份宽松桩会让审计看不出破绽。
@@ -997,6 +1003,7 @@ const FAKE_PROVIDER_METADATA = {
     protocolTypes: ['openai'],
     capability: { cancelMidTurn: true, usage: true },
     reasoningEfforts: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'],
+    webSearch: true,
     injection: {
       mcp: { state: 'yes', reason: null },
       skills: { state: 'yes', reason: null },
@@ -1014,6 +1021,7 @@ const FAKE_PROVIDER_METADATA = {
     // dsh 的 SDK 没有 wire-level cancel ⇒ 这一格是 false（与真值一致）
     capability: { cancelMidTurn: false, usage: true },
     reasoningEfforts: ['off', 'low', 'high', 'max'],
+    webSearch: true,
     injection: {
       mcp: { state: 'yes', reason: null },
       skills: { state: 'yes', reason: null },
@@ -1031,6 +1039,7 @@ const FAKE_PROVIDER_METADATA = {
     protocolTypes: ['openai', 'anthropic'],
     capability: { cancelMidTurn: true, usage: true },
     reasoningEfforts: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+    webSearch: true,
     injection: { mcp: { state: 'yes', reason: null }, skills: { state: 'yes', reason: null }, notes: [] },
     interaction: { askUser: 'yes', askUserChannel: 'vendor-tool', askUserReason: null, askUserProofDriver: 'real-path', askUserProofDriverReason: null, notes: [] },
     timing: { runScale: 'minutes', notes: [] },
@@ -1043,6 +1052,7 @@ const FAKE_PROVIDER_METADATA = {
     protocolTypes: ['openai', 'anthropic'],
     capability: { cancelMidTurn: true, usage: true },
     reasoningEfforts: ['off', 'minimal', 'low', 'medium', 'high'],
+    webSearch: false,
     injection: {
       mcp: { state: 'yes', reason: null },
       skills: { state: 'yes', reason: null },
@@ -1089,6 +1099,7 @@ function makeFakeProvider(kind: AgentKind): AgentProvider {
         contextWindow: input.route.contextWindow,
         maxOutputTokens: input.route.maxOutputTokens,
         effort: input.effort,
+        webSearch: input.webSearch,
         prompt: input.prompt,
         askUserAttached: input.onAskUser !== undefined,
         askUserAttempts: 0,

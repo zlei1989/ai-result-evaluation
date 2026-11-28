@@ -312,6 +312,31 @@ describe('EvalCandidateSchema / EvalRunSchema / RunCreateSchema', () => {
     ).toBe('max');
   });
 
+  /**
+   * 候选级 Web Search 开关：`EvalCandidate` 侧与 `RunCreate` 侧都是**可选**布尔。
+   * 老 `run.json` 没有这一格（缺席读作关闭）；创建入参必须显式声明，否则 zod 的 strip 会让
+   * 表单提交的 true 被静默丢掉——「界面打开了、跑起来却没有搜索工具」没有任何报错。
+   */
+  it('EvalCandidate / RunCreate 的 webSearch 都是可选布尔；非布尔值被拒', () => {
+    expect(EvalCandidateSchema.safeParse(candidate).success).toBe(true);
+    expect(EvalCandidateSchema.safeParse({ ...candidate, webSearch: true }).success).toBe(true);
+    expect(EvalCandidateSchema.safeParse({ ...candidate, webSearch: false }).success).toBe(true);
+    expect(EvalCandidateSchema.safeParse({ ...candidate, webSearch: 'true' }).success).toBe(false);
+
+    const create = {
+      caseId: 'c-1',
+      executionMode: 'serial' as const,
+      candidates: [{ agentKind: 'cc' as const, providerId: 'p-1', modelId: 'm' }],
+    };
+    expect(RunCreateSchema.parse(create).candidates[0]?.webSearch).toBeUndefined();
+    expect(
+      RunCreateSchema.parse({ ...create, candidates: [{ ...create.candidates[0], webSearch: true }] }).candidates[0]?.webSearch,
+    ).toBe(true);
+    expect(
+      RunCreateSchema.safeParse({ ...create, candidates: [{ ...create.candidates[0], webSearch: 'yes' }] }).success,
+    ).toBe(false);
+  });
+
   // 补的守卫（缺口）：候选上的 status 就是编排层写、界面显示、SSE 判终态的那台状态机；
   // 若它退化成任意字符串，一个拼错的状态会一路落库到界面（那一格空白），而两个判定函数只会说「不是在跑」。
   it('EvalCandidate.status 只接受 EvalCandidateStatus 的取值（拼错的状态不能落库）', () => {
@@ -977,18 +1002,21 @@ describe('hasLiveCandidates', () => {
 describe('isSameCandidateTarget', () => {
   const candidate = makeCandidate({ agentKind: 'codex', providerId: 'p-1', modelId: 'gpt-5' });
 
-  it('四个身份字段逐字相同（含强度，两侧都没给）⇒ true', () => {
+  it('五个身份字段逐字相同（含强度与 Web Search，两侧都没给）⇒ true', () => {
     expect(isSameCandidateTarget(candidate, { agentKind: 'codex', providerId: 'p-1', modelId: 'gpt-5' })).toBe(true);
+    // 老快照缺席 webSearch 与显式 false 是同一件事；显式 true 才算另一件事
+    expect(isSameCandidateTarget(candidate, { agentKind: 'codex', providerId: 'p-1', modelId: 'gpt-5', webSearch: false })).toBe(true);
+    expect(isSameCandidateTarget({ ...candidate, webSearch: false }, { agentKind: 'codex', providerId: 'p-1', modelId: 'gpt-5' })).toBe(true);
   });
 
-  it('强度以外的三个字段各自变化都 ⇒ false（漏掉任何一个都会让那一候选的旧分数留下来）', () => {
+  it('强度 / Web Search 以外的三个字段各自变化都 ⇒ false（漏掉任何一个都会让那一候选的旧分数留下来）', () => {
     expect(isSameCandidateTarget(candidate, { agentKind: 'cc', providerId: 'p-1', modelId: 'gpt-5' })).toBe(false);
     expect(isSameCandidateTarget(candidate, { agentKind: 'codex', providerId: 'p-2', modelId: 'gpt-5' })).toBe(false);
     expect(isSameCandidateTarget(candidate, { agentKind: 'codex', providerId: 'p-1', modelId: 'gpt-5-mini' })).toBe(false);
   });
 
   it('服务端快照（providerName / baseUrl）不参与判定：供应商改名不算「换了被评对象」', () => {
-    // 判据只看四个身份字段（上面三个 + 强度，见下面那三条），其余字段（providerName / baseUrl / status / score…）一个都不看
+    // 判据只看五个身份字段（上面三个 + 强度 + Web Search），其余字段（providerName / baseUrl / status / score…）一个都不看
     const renamed = makeCandidate({ agentKind: 'codex', providerId: 'p-1', modelId: 'gpt-5', providerName: '改过名的供应商', baseUrl: 'https://new.invalid/v1' });
     expect(isSameCandidateTarget(renamed, { agentKind: 'codex', providerId: 'p-1', modelId: 'gpt-5' })).toBe(true);
   });
@@ -1016,6 +1044,25 @@ describe('isSameCandidateTarget', () => {
     const none = makeCandidate({ agentKind: 'codex', providerId: 'p-1', modelId: 'gpt-5' });
     expect(isSameCandidateTarget(high, { agentKind: 'codex', providerId: 'p-1', modelId: 'gpt-5' })).toBe(false);
     expect(isSameCandidateTarget(none, { agentKind: 'codex', providerId: 'p-1', modelId: 'gpt-5', effort: 'high' })).toBe(false);
+  });
+
+  /**
+   * Web Search 与强度**同样是**被评对象的一部分，但「没给」的语义不同：
+   * 开关只有两态，缺席 = 关闭，故 `undefined` 与 `false` 必须并成同一格。
+   * 把这两条写反（例如照 `effort` 的 `?? null` 比较）会让「老 run.json 缺这一格」与「显式 false」
+   * 被判成两个状态 ⇒ 一次什么都没改的保存也会重置那一行。
+   */
+  it('Web Search：缺席与 false 同义（保存不动不重置），true ↔ false 算改了', () => {
+    const absent = makeCandidate({ agentKind: 'codex', providerId: 'p-1', modelId: 'gpt-5' });
+    const off = makeCandidate({ agentKind: 'codex', providerId: 'p-1', modelId: 'gpt-5', webSearch: false });
+    const on = makeCandidate({ agentKind: 'codex', providerId: 'p-1', modelId: 'gpt-5', webSearch: true });
+
+    expect(isSameCandidateTarget(absent, { agentKind: 'codex', providerId: 'p-1', modelId: 'gpt-5', webSearch: false })).toBe(true);
+    expect(isSameCandidateTarget(off, { agentKind: 'codex', providerId: 'p-1', modelId: 'gpt-5' })).toBe(true);
+    expect(isSameCandidateTarget(on, { agentKind: 'codex', providerId: 'p-1', modelId: 'gpt-5', webSearch: true })).toBe(true);
+
+    expect(isSameCandidateTarget(absent, { agentKind: 'codex', providerId: 'p-1', modelId: 'gpt-5', webSearch: true })).toBe(false);
+    expect(isSameCandidateTarget(on, { agentKind: 'codex', providerId: 'p-1', modelId: 'gpt-5', webSearch: false })).toBe(false);
   });
 });
 

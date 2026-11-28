@@ -599,6 +599,29 @@ describe('useRunModelOptions', () => {
   });
 
   /**
+   * Web Search 能力位同样是选缝：`webSearchOf` 为 `false` 时候选开关置灰。
+   * 类型查询拦「删掉 / 改名这一格」，运行时那两行证明真的读到了服务端值。
+   */
+  it('接缝形状：AgentOptionGroup 必须装得下 webSearch；webSearchOf 未知 kind 乐观 true', async () => {
+    const declared: AgentOptionGroup['webSearch'] = false;
+    expect(declared).toBe(false);
+
+    stubFetch(async () =>
+      json([
+        { agentKind: 'pi', protocolTypes: ['openai'], usage: true, cancelMidTurn: true, webSearch: false, options: [] },
+        { agentKind: 'cc', protocolTypes: ['anthropic'], usage: true, cancelMidTurn: true, webSearch: true, options: [] },
+      ]),
+    );
+    const { result } = renderHook(() => useRunModelOptions(), { wrapper });
+    await flushMount();
+
+    expect(result.current.webSearchOf('pi')).toBe(false);
+    expect(result.current.webSearchOf('cc')).toBe(true);
+    // 元数据还没到的 kind：乐观 true（不把合法动作挡掉；真不支持的家由服务端拒）
+    expect(result.current.webSearchOf('dsh')).toBe(true);
+  });
+
+  /**
    * 候选池与能力元数据**完全来自服务端**（A3 /）：前端不许再抄一份「哪家配哪种协议」。
    * 所以这里喂一份**反直觉**的响应（dsh 带模型、cc 缺席）：任何在前端硬编码
    * 「谁属于哪组 / 谁有哪些模型」的实现都会在这条用例上露馅。
@@ -713,6 +736,7 @@ describe('useUpdateRun', () => {
           providerId: 'p-anthropic',
           modelId: 'claude-opus-4-6',
           effort: 'high',
+          webSearch: true,
         },
       ],
     };

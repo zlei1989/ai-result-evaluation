@@ -455,7 +455,7 @@ describe('RunCreatePanel', () => {
       injectMessages: false,
       // 备注是可选注解，但创建路径必须**显式**交出这一格（空串），否则「填了备注」在那里丢失
       note: '',
-      candidates: [{ agentKind: 'cc', providerId: 'p-anthropic', modelId: 'claude-opus-4-6' }],
+      candidates: [{ agentKind: 'cc', providerId: 'p-anthropic', modelId: 'claude-opus-4-6', webSearch: false }],
     });
   });
 
@@ -521,7 +521,7 @@ describe('RunCreatePanel', () => {
       askUser: false,
       injectMessages: false,
       note: '',
-      candidates: [{ agentKind: 'cc', providerId: 'p-anthropic', modelId: 'claude-opus-4-6' }],
+      candidates: [{ agentKind: 'cc', providerId: 'p-anthropic', modelId: 'claude-opus-4-6', webSearch: false }],
     });
   });
 
@@ -615,14 +615,14 @@ describe('RunCreatePanel', () => {
 
   /**
    * 形态守卫：字段名由**列头**承担（`Form.Item` 不再给 `label`，可访问名改挂控件的 `aria-label`）。
-   * 这是「一行 = 一行」的前提：三个下拉只要有一个退回带 `label` 的写法，那一个候选就会比邻行高一截。
+   * 这是「一行 = 一行」的前提：三个下拉与一个开关只要有一个退回带 `label` 的写法，那一个候选就会比邻行高一截。
    *
    * 为什么**不**在这里钉 `size="small"`（`document.querySelector('.ant-table-small')` 那类断言）：
    * 它没有区分力 —— 紧凑密度是外层 `<Form size="small">` 经 antd 的 size context 传下来的，
    * `<Table>` 上删掉 `size="small"` 也照样小。**没有见过失败的守卫
-   * 不算守卫**（AGENTS.md），故这里只留钉得住的三条：列头、单元格里没有标签行、三个控件同一行。
+   * 不算守卫**（AGENTS.md），故这里只留钉得住的几条：列头、单元格里没有标签行、三个下拉与开关同一行。
    */
-  it('候选是表格：字段名在列头里（没有竖排标签），三个下拉各自带可访问名（C-TABLE）', () => {
+  it('候选是表格：字段名在列头里（没有竖排标签），下拉与开关各自带可访问名（C-TABLE）', () => {
     renderPanel();
 
     // 最后一列（操作列）的列名**留空**：三个图标按钮各带 Tooltip 与
@@ -631,6 +631,7 @@ describe('RunCreatePanel', () => {
       '智能体',
       '模型',
       '思考强度',
+      'Web Search',
       '',
     ]);
 
@@ -638,14 +639,16 @@ describe('RunCreatePanel', () => {
     // 作用域收在表格内：上面三格（用例 / 执行模式 / 使用智能体评分）本来就有标签，那是另一回事
     expect(document.querySelector('.ant-table')?.querySelectorAll('.ant-form-item-label')).toHaveLength(0);
 
-    // 每个候选的三个控件都在单元格里，且各自有可访问名（列头 `<th>` 不会成为输入框的可访问名）
+    // 每个候选的三个下拉与一个开关都在单元格里，且各自有可访问名（列头 `<th>` 不会成为输入框的可访问名）
     expect(screen.getAllByLabelText('模型')).toHaveLength(1);
     expect(screen.getByLabelText('智能体')).toBeInTheDocument();
     expect(screen.getByLabelText('思考强度')).toBeInTheDocument();
-    // 三个控件同处一行（同一张表的一行）：分开量它们所在的候选，是「表格化」与「三个散落的下拉」的区别
+    expect(screen.getByLabelText('Web Search')).toBeInTheDocument();
+    // 三个下拉与开关同处一行（同一张表的一行）：分开量它们所在的候选，是「表格化」与「控件散落」的区别
     const agentCell = screen.getByLabelText('智能体').closest('td');
     expect(agentCell?.parentElement).toBe(screen.getByLabelText('模型').closest('td')?.parentElement);
     expect(agentCell?.parentElement).toBe(screen.getByLabelText('思考强度').closest('td')?.parentElement);
+    expect(agentCell?.parentElement).toBe(screen.getByLabelText('Web Search').closest('td')?.parentElement);
   });
 
   /**
@@ -666,21 +669,21 @@ describe('RunCreatePanel', () => {
   });
 
   /**
-   * 形态守卫：右栏**窄到装不下四列**时，表格内部横向滚动，`智能体` 列钉在
-   * 左边、操作列钉在右边（中间两列从它们下面滑过）。三处必须同时在场，少一处就静默退回老样子 ——
-   * 表格溢到容器外面、`思考强度` 与三个操作按钮落在右栏之外（右栏是 `overflow: auto`，横向没有
+   * 形态守卫：右栏**窄到装不下五列**时，表格内部横向滚动，`智能体` 列钉在
+   * 左边、Web Search 与操作列钉在右边（中间三列从它们下面滑过）。三处必须同时在场，少一处就静默退回老样子 ——
+   * 表格溢到容器外面、`思考强度` / 开关 / 三个操作按钮落在右栏之外（右栏是 `overflow: auto`，横向没有
    * 滚动条，被挤出去的列**根本够不到**）。三条断言各自对应一处：
    *   · 没有 `scroll={{ x: 数值 }}` ⇒ 内容容器拿不到 `overflow-x: auto`、表格也没有内联宽度；
    *   · 首列没有 `fixed` ⇒ 表头第一格不再带粘性类（滚动时它会被推出视野）；
-   *   · 操作列没有 `fixed` ⇒ 表头最后一格不再带粘性类（三个按钮跟着滚走，这个候选删不掉）。
+   *   · Web Search / 操作列没有 `fixed` ⇒ 表头对应格不再带粘性类（开关与按钮跟着滚走）。
    *
    * ⚠️ jsdom **没有布局引擎**：`sticky` 的实际吸边效果、「有没有真的滚起来」都量不出来，钉子只到
    * 类名、内联样式与 `colgroup` 的宽度为止（jsdom 的 `getComputedStyle` 只认内联样式，读不到样式表
    * 里的 `.ant-table-cell-fix { position: sticky }`，故这里断言的是类名而不是算出来的 `position`）。
-   * 真实几何（容器 404px 时表格 636px、列宽 130/306/120/80、滚到两端时首列左边缘与末列右边缘
-   * 纹丝不动）jsdom 量不出来，只能真机冒烟看，同 `CANDIDATE_COLUMN_WIDTH` 那条注释。
+   * 真实几何（容器 404px 时表格 709px、列宽 120/301/112/96/80、滚到两端时首列左边缘与右侧两列
+   * 右边缘纹丝不动）jsdom 量不出来，只能真机冒烟看，同 `CANDIDATE_COLUMN_WIDTH` 那条注释。
    */
-  it('右栏装不下时横向滚动，且首列钉左、操作列钉右（C-COLUMN-FIXED）', () => {
+  it('右栏装不下时横向滚动，且首列钉左、Web Search 与操作列钉右（C-COLUMN-FIXED）', () => {
     renderPanel();
 
     // 收窄到候选项表那一张：面板里还有用例 / 执行模式那些表单个候选，全局选 `.ant-table-content` 不稳
@@ -690,32 +693,34 @@ describe('RunCreatePanel', () => {
     expect(content).toHaveStyle({ overflowX: 'auto' });
     const table = content?.querySelector('table');
     // 最小宽度必须真的落到**表格自己**的宽度上（它才是滚动的那个更宽的盒子）：
-    // `min-width: 100%` 保证栏够宽时铺满、不给滚动条，不是恒定的 636
-    expect(table).toHaveStyle({ width: '636px', minWidth: '100%', tableLayout: 'fixed' });
+    // `min-width: 100%` 保证栏够宽时铺满、不给滚动条，不是恒定的 709
+    expect(table).toHaveStyle({ width: '709px', minWidth: '100%', tableLayout: 'fixed' });
 
     const cells = content?.querySelectorAll('thead th');
-    expect(cells).toHaveLength(4);
-    // 首列与操作列刚需的两条粘性类（`-fix-start` / `-fix-end` 就是 `position: sticky` 的来源）
+    expect(cells).toHaveLength(5);
+    // 首列与右侧两列刚需的粘性类（`-fix-start` / `-fix-end` 就是 `position: sticky` 的来源）
     expect(cells?.[0]?.className).toContain('ant-table-cell-fix-start');
     expect(cells?.[3]?.className).toContain('ant-table-cell-fix-end');
-    // 中间两列**不许**粘：把模型列也钉住的话，可滚动区域就只剩思考强度那一列
+    expect(cells?.[4]?.className).toContain('ant-table-cell-fix-end');
+    // 中间三列**不许**粘：把模型 / 强度列也钉住的话，可滚动区域就只剩剩下的那一列
     expect(cells?.[1]?.className).not.toContain('ant-table-cell-fix');
     expect(cells?.[2]?.className).not.toContain('ant-table-cell-fix');
     // 表体跟着一起钉（只钉表头的话，数据候选会在固定列底下滑过去 —— 滚动时表头与数据行错位）
     const firstBodyCandidate = content?.querySelector('tbody tr.ant-table-row');
     expect(firstBodyCandidate?.querySelectorAll('td')[0]?.className).toContain('ant-table-cell-fix-start');
     expect(firstBodyCandidate?.querySelectorAll('td')[3]?.className).toContain('ant-table-cell-fix-end');
+    expect(firstBodyCandidate?.querySelectorAll('td')[4]?.className).toContain('ant-table-cell-fix-end');
 
-    // 三列把宽度交出去，剩下的才归模型列（它**刻意不给宽度**，是唯一吃剩余宽度的列）。
+    // 四列把宽度交出去，剩下的才归模型列（它**刻意不给宽度**，是唯一吃剩余宽度的列）。
     // jsdom 量不出模型列的实测宽度：`colgroup` 里那些数字来自 rc-table 对单元格的 ResizeObserver
     // 测量（`MeasureCell`），而 `installResizeObserverStub` 的替身**从不回调** —— 于是这里只钉得住
-    // 「三列各自申报的宽度」与「模型列一列都没申报」。
+    // 「四列各自申报的宽度」与「模型列一列都没申报」。
     const widthsOf = (selector: string) =>
       Array.from(content?.querySelectorAll(selector) ?? []).map((cell) => (cell as HTMLElement).style.width);
-    expect(widthsOf('colgroup col')).toEqual(['130px', '', '120px', '80px']);
+    expect(widthsOf('colgroup col')).toEqual(['120px', '', '112px', '96px', '80px']);
     // 操作列右对齐也得留着：它和 `fixed` 一起决定按钮贴哪条边（少了它按钮会在列中间浮着）。
     // 读的是内联 `style` 属性而不是 `cell.style`：这里的类型是 `Element`，`style` 只长在 `HTMLElement` 上
-    expect(cells?.[3]?.getAttribute('style')).toContain('text-align: right');
+    expect(cells?.[4]?.getAttribute('style')).toContain('text-align: right');
   });
 
   /**
@@ -989,6 +994,135 @@ describe('RunCreatePanel', () => {
     fireEvent.click(screen.getByRole('switch', { name: '使用智能体评分' }));
 
     expect(screen.queryByText(/没有配置默认评分智能体/)).toBeNull();
+  });
+});
+
+/**
+ * 候选级 Web Search 开关：**默认关闭、编辑回填、改开关触发作废、不支持的家置灰**。
+ *
+ * 这一组与「思考强度」同一形态：字段在列头、控件在单元格里；它多出的一格是**列头问号**
+ * （只解释通用前提「需要模型供应商支持」）与 **`webSearchSupportedFor` 注入的置灰**。
+ */
+describe('RunCreatePanel：Web Search', () => {
+  it('列头是 Web Search + 问号图标；移入提示「需要模型供应商支持」', async () => {
+    renderPanel();
+
+    const headers = screen.getAllByRole('columnheader').map((th) => th.textContent);
+    expect(headers).toEqual(['智能体', '模型', '思考强度', 'Web Search', '']);
+
+    const header = screen.getAllByRole('columnheader')[3] as HTMLElement;
+    const icon = within(header).getAllByLabelText('Web Search 说明')[0] as HTMLElement;
+    fireEvent.mouseEnter(icon);
+    await waitFor(() => expect(screen.getAllByText('需要模型供应商支持').length).toBeGreaterThan(0));
+  });
+
+  it('新建默认关闭，提交时显式交 false（不交给服务端去猜）', async () => {
+    const onSubmit = vi.fn();
+    renderPanel({ onSubmit });
+
+    pickOption('用例', '多协议入站转换 · gateway · 71e6280');
+    pickOption('模型', /claude-opus-4-6/);
+    const toggle = screen.getByRole('switch', { name: 'Web Search' });
+    expect(toggle).not.toBeChecked();
+
+    fireEvent.click(screen.getByRole('button', { name: /确\s*定/ }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0]?.[0]?.candidates?.[0]).toMatchObject({ webSearch: false });
+  });
+
+  it('打开后提交 true；有已跑结果时先弹作废确认框', async () => {
+    const onSubmit = vi.fn();
+    renderPanel({ mode: 'edit', initial: editRun, onSubmit, modelOptionsFor: poolFor });
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Web Search' }));
+    expect(screen.getByRole('switch', { name: 'Web Search' })).toBeChecked();
+
+    fireEvent.click(screen.getByRole('button', { name: /确\s*定/ }));
+    // 改开关 = 改了这个候选的被评对象 ⇒ 必须先确认（与改模型 / 改强度同一条判据）
+    await waitFor(() => expect(document.querySelector('.run-edit-confirm')).not.toBeNull());
+    const dialog = document.querySelector('.run-edit-confirm') as HTMLElement;
+    fireEvent.click(within(dialog).getByRole('button', { name: /保\s*存/ }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0]?.[0]?.candidates?.[0]).toMatchObject({ webSearch: true });
+  });
+
+  it('编辑态回填 true，原样保存不弹确认框；老 run.json 缺席读 false', async () => {
+    const onSubmit = vi.fn();
+    const onRun: EvalRun = {
+      ...editRun,
+      candidates: [{ ...firstCandidateOf(editRun), webSearch: true }],
+    };
+    const { unmount } = renderPanel({ mode: 'edit', initial: onRun, onSubmit, modelOptionsFor: poolFor });
+    expect(screen.getByRole('switch', { name: 'Web Search' })).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: /确\s*定/ }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0]?.[0]?.candidates?.[0]).toMatchObject({ webSearch: true });
+    expect(screen.queryByText(/作废/)).toBeNull();
+    unmount();
+
+    // 老快照没有这一格 ⇒ 开关关闭、提交 false（缺席读作关闭，不误判成「改了」）
+    const legacyOnSubmit = vi.fn();
+    renderPanel({ mode: 'edit', initial: editRun, onSubmit: legacyOnSubmit, modelOptionsFor: poolFor });
+    expect(screen.getByRole('switch', { name: 'Web Search' })).not.toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: /确\s*定/ }));
+    await waitFor(() => expect(legacyOnSubmit).toHaveBeenCalledTimes(1));
+    expect(legacyOnSubmit.mock.calls[0]?.[0]?.candidates?.[0]).toMatchObject({ webSearch: false });
+  });
+
+  it('能力位是异步到的：`webSearchSupportedFor` 从 true 变 false 时开关当场置灰（不需要先切智能体）', () => {
+    // 首帧 `model-options` 还没到 ⇒ 页面按乐观 true 传下来；元数据到位后同一行的 agentKind 没变，
+    // 表格那层 `shouldUpdate` 只认表单值、不会重画 —— 不重挂载的话开关会一直停「可点」。
+    const props = {
+      cases,
+      modelOptionsFor: poolFor,
+      saving: false,
+      onSubmit: vi.fn(),
+      onCancel: vi.fn(),
+      mode: 'edit' as const,
+      initial: editRun,
+      webSearchSupportedFor: () => true,
+    };
+    const view = render(<RunCreatePanel {...props} />);
+    expect(screen.getByRole('switch', { name: 'Web Search' })).not.toBeDisabled();
+    expect(modelCellTexts()[0]).toContain('claude-opus-4-6');
+
+    view.rerender(<RunCreatePanel {...props} webSearchSupportedFor={() => false} />);
+    expect(screen.getByRole('switch', { name: 'Web Search' })).toBeDisabled();
+    // 重挂载只换渲染，不许把表单值清掉（模型 / 用例 / 开关都还在）
+    expect(modelCellTexts()[0]).toContain('claude-opus-4-6');
+    expect(screen.getByRole('radio', { name: '并行' })).toBeChecked();
+  });
+
+  it('不支持的家（pi）：开关置灰；换到它时强制关掉，提交 false', async () => {
+    const onSubmit = vi.fn();
+    renderPanel({
+      mode: 'edit',
+      initial: editRun,
+      onSubmit,
+      modelOptionsFor: poolFor,
+      webSearchSupportedFor: (kind) => kind !== 'pi',
+    });
+
+    // 先在支持的家上打开
+    fireEvent.click(screen.getByRole('switch', { name: 'Web Search' }));
+    expect(screen.getByRole('switch', { name: 'Web Search' })).toBeChecked();
+
+    // 换到 pi：模型被既有行为清空，开关必须**当场关掉并置灰**
+    pickOption('智能体', 'Pi Coding Agent');
+    const toggle = screen.getByRole('switch', { name: 'Web Search' });
+    expect(toggle).not.toBeChecked();
+    expect(toggle).toBeDisabled();
+
+    // 选回一个模型再提交：true 绝不能漏出去（服务端也会拒，但界面不该先把错交上去）
+    pickOption('模型', /claude-opus-4-6/);
+    fireEvent.click(screen.getByRole('button', { name: /确\s*定/ }));
+    // 换了智能体 ⇒ 这一行会被作废，先过确认框
+    await waitFor(() => expect(document.querySelector('.run-edit-confirm')).not.toBeNull());
+    const dialog = document.querySelector('.run-edit-confirm') as HTMLElement;
+    fireEvent.click(within(dialog).getByRole('button', { name: /保\s*存/ }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0]?.[0]?.candidates?.[0]).toMatchObject({ webSearch: false });
   });
 });
 
@@ -1590,5 +1724,38 @@ describe('invalidatedCandidates', () => {
     expect(invalidatedCandidates(runWithHigh, keep('high'))).toEqual([]);
     // 表单没回传强度（旧客户端 / 预填漏了）＝ 「未指定档位」，按改了处理（安全方向，contracts 有注释）
     expect(invalidatedCandidates(runWithHigh, keep(undefined)).map((row) => row.id)).toEqual(['r-1']);
+  });
+
+  /**
+   * Web Search 与强度同一条：`true ↔ false` 算改了；但**缺席与 false 同义**（开关只有两态），
+   * 所以老快照缺这一格时，一次开着「关」的保存不会误判成改了那一行。
+   */
+  it('改 Web Search ⇒ 那一行；缺席与 false 同义 ⇒ 空数组', () => {
+    const off = candidateOf({ webSearch: false });
+    const on = candidateOf({ webSearch: true });
+    const runOff = { ...editRun, candidates: [off] };
+    const runOn = { ...editRun, candidates: [on] };
+    const submitWith = (webSearch: boolean | undefined): RunFormValues => ({
+      caseId: editRun.caseId,
+      note: editRun.note,
+      executionMode: editRun.executionMode,
+      useAgentJudge: editRun.useAgentJudge,
+      askUser: editRun.askUser,
+      injectMessages: editRun.injectMessages,
+      candidates: [{
+        id: 'r-1',
+        agentKind: 'cc',
+        providerId: 'p-anthropic',
+        modelId: 'claude-opus-4-6',
+        ...(webSearch === undefined ? {} : { webSearch }),
+      }],
+    });
+
+    expect(invalidatedCandidates(runOn, submitWith(false)).map((row) => row.id)).toEqual(['r-1']);
+    expect(invalidatedCandidates(runOff, submitWith(true)).map((row) => row.id)).toEqual(['r-1']);
+    expect(invalidatedCandidates(runOn, submitWith(true))).toEqual([]);
+    // 缺席 ≡ false：老快照 + 表单交回缺席，一次没改的保存不重置
+    const legacy = candidateOf();
+    expect(invalidatedCandidates({ ...editRun, candidates: [legacy] }, submitWith(undefined))).toEqual([]);
   });
 });

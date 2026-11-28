@@ -131,6 +131,8 @@ const EXPECTED_METADATA: Record<AgentKind, ExpectedMetadata> = {
     // 「关闭」只能由显式选 `off` 触发，而 claude 的 SDK 档位域里没有 `off` ⇒ 适配器把它翻成
     // `thinking: { type: 'disabled' }`（另一个字段），档名仍进档位域供界面选择。
     reasoningEfforts: ['off', 'low', 'medium', 'high', 'xhigh', 'max'],
+    // 内置 WebSearch 工具（候选开关控制 disallowedTools 里那一条）
+    webSearch: true,
     /**
      * 注入面（第五组）：投递两档 `unverified`（接线与生产调用方都已落地，缺的是厂商侧投递点的
      * 端到端真路径观测），撤回两档 `by-id`，续接 `yes`。逐格理由写在 `providers/cc/index.ts`
@@ -202,6 +204,8 @@ const EXPECTED_METADATA: Record<AgentKind, ExpectedMetadata> = {
     // 「关闭」只能由显式选 `off` 触发，而 codex 的关闭档在 CLI 里叫 `none`（`off` 会被网关拒）
     // ⇒ 适配器用 `codexEffortOf` 把 `off` 翻成 `none`，档名仍进档位域供界面选择。
     reasoningEfforts: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'],
+    // hosted web_search（候选开关控制顶层 web_search: 'cached' / 'disabled'）
+    webSearch: true,
   },
   dsh: {
     // 两条 wire 都能收：anthropic-messages 与 openai-responses 各真机跑通过一次，
@@ -250,6 +254,8 @@ const EXPECTED_METADATA: Record<AgentKind, ExpectedMetadata> = {
     },
     // 档位域来自适配器 overlay 的 `DSH_REASONING_WIRE`（只有四档：没有 medium / xhigh）
     reasoningEfforts: ['off', 'low', 'high', 'max'],
+    // base profile 的 tool-web 提供 web_search（候选开关覆盖 search: true/false）
+    webSearch: true,
   },
   pi: {
     // 两条 wire 都能收（in-process SDK 自注册 provider，协议决定 wire）：
@@ -290,6 +296,8 @@ const EXPECTED_METADATA: Record<AgentKind, ExpectedMetadata> = {
     // `max` 进档位域的前提是模型定义上有 `thinkingLevelMap: { max: 'max' }`（那一条在适配器里）。
     // `off` 也进（本仓统一档名：未选 = 不指定，关闭只能显式选）。
     reasoningEfforts: ['off', 'minimal', 'low', 'medium', 'high', 'max'],
+    // pi 1.3.0 的内置工具里没有 Web Search：界面置灰、API 拒绝、适配器收到 true 抛错
+    webSearch: false,
   },
   oc: {
     // 两条 wire 都能收（host 配置的 `models.providers.aieval.api` 由协议决定）
@@ -314,6 +322,8 @@ const EXPECTED_METADATA: Record<AgentKind, ExpectedMetadata> = {
     timing: { runScale: 'minutes', notes: [] },
     needsMessagesForReasoningEvidence: true,
     reasoningEfforts: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+    // managed web_search 由 Gateway 提供（候选开关移出 / 保留 tools.deny）
+    webSearch: true,
   },
 };
 
@@ -478,6 +488,19 @@ describe('元数据投影（回归网）', () => {
     for (const provider of listAgentProviders()) {
       expect(provider.metadata.reasoningEfforts.length, `${provider.kind} 的 reasoningEfforts`).toBeGreaterThan(0);
     }
+  });
+
+  /**
+   * Web Search 能力：**五家里只有 pi 没有**。这一格是界面置灰与 API 拒绝的唯一判据，
+   * 翻错任何一家都会让「打开就必须带工具 / 关闭就必须隐藏」这条验收口径失去意义
+   * （说 support 却做不到，或反过来把能做到的那家置灰）。
+   */
+  it('内置 Web Search 能力：只有 pi 没有（其余四家都有工具面）', () => {
+    const supported = listAgentProviders()
+      .filter((provider) => provider.metadata.webSearch)
+      .map((provider) => provider.kind)
+      .sort();
+    expect(supported).toEqual(['cc', 'codex', 'dsh', 'oc']);
   });
 
 });

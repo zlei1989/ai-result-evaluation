@@ -459,6 +459,7 @@ describe('GET /api/runs/model-options', () => {
       'protocolTypes',
       'turnInjection',
       'usage',
+      'webSearch',
     ];
     expect(Object.keys(groups[0] ?? {}).sort()).toEqual(expectedGroupKeys);
     // 逐家都钉：可选组（`turnInjection`）今天五家都有，形状必须一致
@@ -472,6 +473,16 @@ describe('GET /api/runs/model-options', () => {
     expect(codex.options.map((option) => option.modelId)).toEqual(['gpt-5']);
     // DSH 的 cancelMidTurn 是 false（界面文案要跟着变）
     expect((groups.find((group) => group.agentKind === 'dsh') as { cancelMidTurn: boolean }).cancelMidTurn).toBe(false);
+    // Web Search 能力逐家透出：只有 pi 为 false（界面据此把候选开关置灰）
+    expect(
+      groups.map((group) => [group.agentKind, (group as { webSearch: boolean }).webSearch]),
+    ).toEqual([
+      ['cc', true],
+      ['codex', true],
+      ['dsh', true],
+      ['pi', false],
+      ['oc', true],
+    ]);
   });
 
   /**

@@ -253,6 +253,17 @@ export interface DshRoutePatchInput {
    * 所以调用方必须先过 `sendableRequestHeaders`（本文件的调用点已经这么做了）。
    */
   headers?: Record<string, string>;
+  /**
+   * 候选级 Web Search 开关（`AgentRunInput.webSearch`）。**未表态不输出任何行**：
+   * 评分 / 用例同步两处保持 base profile 的默认（`tool-web` 的 `search` 默认 true，
+   * 这也是本仓此前一直带着 `web_search` 的行为）。
+   *
+   * 显式 true / false 时输出一行 `- id: tool-web` 的**整份 config 覆盖**：
+   * dsh 的 patch 语义是「按 id 整份替换 config，不是深合并」⇒ 必须把 base 里已有的
+   * `fetch: true` 与 `searchTimeoutMs: 60000` 一起写回去，否则一次开关操作会顺手把
+   * `web_fetch` 与搜索预算改回厂商默认。`search` 才是本开关真正控制的那一格。
+   */
+  webSearch?: boolean;
 }
 
 /**
@@ -303,6 +314,18 @@ export function buildDshRoutePatch(input: DshRoutePatchInput): string {
     ...(input.maxOutputTokens === undefined ? [] : [`            maxTokens: ${input.maxOutputTokens}`]),
     '            reasoningEfforts:',
     ...effortLines,
+    // 候选级 Web Search：显式 true / false 时整份覆盖 `tool-web` 的 config（patch 语义是替换不是深合并，
+    // 见 `DshRoutePatchInput.webSearch`）。`undefined` 时一行都不加——评分 / 用例同步保持 base 默认。
+    ...(input.webSearch === undefined
+      ? []
+      : [
+        '- id: tool-web',
+        '  config:',
+        `    search: ${input.webSearch === true}`,
+        // 以下两格照抄 dsh-base 的 `tool-web` 默认值：整份替换时少一格就会把它们改回厂商默认。
+        '    fetch: true',
+        '    searchTimeoutMs: 60000',
+      ]),
     '',
     '# 新增行必须走 insert（顶层 `- id:` 只能覆盖既有行）——见 dsh-base 的文件头',
     '- insert:',
@@ -1298,6 +1321,8 @@ async function startDsh(context: TurnContext): Promise<TurnStart> {
       ...(input.modelRetries === undefined ? {} : { retries: input.modelRetries }),
       ...(input.mcpServers === undefined ? {} : { mcpServers: input.mcpServers }),
       ...(routeHeaders === undefined ? {} : { headers: routeHeaders }),
+      // 候选级 Web Search：未表态（评分 / 同步）不输出，候选执行显式 true / false
+      webSearch: input.webSearch,
       askUserAnswerer: askAnswerer,
       injectMessages: injectionPort !== null,
     }),
@@ -1954,6 +1979,13 @@ export const dshProvider: AgentProvider = {
     //（没有 `medium` / `xhigh`）——上游网关的档位在 dsh 本次运行上会因此被交集削掉两档，
     // 那是正确结果，不是缺陷。
     reasoningEfforts: DSH_REASONING_EFFORTS,
+    /**
+     * 内置 `web_search` 由 base profile 的 `tool-web` 提供：候选开关关闭时 overlay 覆盖
+     * `search: false`，打开时 `search: true`。⚠️ 工具进表 ≠ 搜得到：本仓刻意不同子进程注入
+     * `DEEPSEEK_API_KEY`（避免误计费），所以打开后执行仍会报 `WEB_PROVIDER_CREDENTIAL_MISSING`
+     * ——这是「需要模型供应商支持」的已知边界，不是本适配器能闭合的。
+     */
+    webSearch: true,
   },
   run: (input: AgentRunInput): Promise<AgentRunResult> =>
     runTurn(input, {

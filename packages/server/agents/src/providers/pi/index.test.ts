@@ -70,6 +70,19 @@ describe('piProvider 的注册形态', () => {
   });
 
   /**
+   * pi 1.3.0 结构上没有 Web Search 工具（内置工具只有 read/bash/powershell/edit/write/grep/find/ls）。
+   * 收到显式 `true` 必须**响亮拒绝**：静默降级成「没有这个工具」会让用户以为搜索开着，
+   * 而模型一次都拿不到它——正是本仓最不接受的那类静默失败。
+   */
+  it('webSearch: true 抛中文错（结构上没有这件工具），false / 未表态走原路径', async () => {
+    expect(piProvider.metadata.webSearch).toBe(false);
+    await expect(piProvider.run({ ...createRunInput(), webSearch: true })).rejects.toThrow(
+      /Pi Coding Agent 没有内置 Web Search 工具/,
+    );
+    // false / 未表态不触发那条守卫：其余用例覆盖的就是那条原路径，这里不重复起一次会话
+  });
+
+  /**
    * 子智能体那一格的三条边界必须留在说明里——`notes` 是**用户直接看到**的那一层，而这三条讲的
    * 都不是「扩展没装」那种失败形态，是「声明为 `yes` 之后仍然收不全 / 不必另配 / 多一件工具」：
    *   · 模型可以绕开扩展、用 `bash` 拉起宿主 `pi` CLI 凑一个子智能体 ⇒ 那条路径收不到，

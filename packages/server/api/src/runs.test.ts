@@ -200,6 +200,39 @@ describe('createRun', () => {
     expect(vi.mocked(saveRun)).toHaveBeenCalledTimes(1);
   });
 
+  it('候选级 Web Search 落进快照：显式 true 写 true，缺席 / false 写 false（老客户端也安全）', () => {
+    const run = createRun({
+      caseId: 'c-1',
+      executionMode: 'serial',
+      useAgentJudge: false,
+      askUser: false,
+      injectMessages: false,
+      candidates: [
+        { agentKind: 'cc', providerId: 'p-anthropic', modelId: 'claude-opus-4-6', webSearch: true },
+        { agentKind: 'cc', providerId: 'p-anthropic', modelId: 'claude-opus-4-6', webSearch: false },
+        { agentKind: 'cc', providerId: 'p-anthropic', modelId: 'claude-opus-4-6' },
+      ],
+    });
+
+    // 新快照总是显式布尔：缺席（老客户端）与 false 同义，都落 false
+    expect(run.candidates.map((candidate) => candidate.webSearch)).toEqual([true, false, false]);
+  });
+
+  it('Pi Coding Agent 没有内置 Web Search 工具：绕过表单直接传 true 也会被拒（INVALID_QUERY）', () => {
+    expect(() =>
+      createRun({
+        caseId: 'c-1',
+        executionMode: 'serial',
+        useAgentJudge: false,
+        askUser: false,
+        injectMessages: false,
+        candidates: [
+          { agentKind: 'pi', providerId: 'p-anthropic', modelId: 'claude-opus-4-6', webSearch: true },
+        ],
+      }),
+    ).toThrow(/Pi Coding Agent 没有内置 Web Search 工具/);
+  });
+
   it('创建时落 baselineCommit 空串（= 尚未准备），绝不伪造 40 位假 hash', () => {
     // 基线要到准备阶段才解析成具体 hash（contracts 的 EvalCandidateSchema 就是 z.string()，
     // 早先有一条断言明确要求空串必须解析成功）。写假 hash 会让界面显示一个不存在的 commit，
@@ -894,6 +927,7 @@ describe('listAgentModelOptions', () => {
       expect(group.protocolTypes).toEqual(metadata.protocolTypes);
       expect(group.usage).toBe(metadata.capability.usage);
       expect(group.cancelMidTurn).toBe(metadata.capability.cancelMidTurn);
+      expect(group.webSearch).toBe(metadata.webSearch);
       /**
        * **消息能力声明也要透传**。
        *
@@ -919,6 +953,21 @@ describe('listAgentModelOptions', () => {
   it('reasoningEfforts 也来自注册表（档位域是智能体的能力，不许在 api 里抄第二份）', () => {
     for (const group of listAgentModelOptions()) {
       expect(group.efforts).toEqual(getProvider(group.agentKind).metadata.reasoningEfforts);
+    }
+  });
+
+  it('webSearch 也来自注册表：只有 pi 为 false（界面据此置灰候选开关）', () => {
+    expect(
+      listAgentModelOptions().map((group) => [group.agentKind, group.webSearch]),
+    ).toEqual([
+      ['cc', true],
+      ['codex', true],
+      ['dsh', true],
+      ['pi', false],
+      ['oc', true],
+    ]);
+    for (const group of listAgentModelOptions()) {
+      expect(group.webSearch).toBe(getProvider(group.agentKind).metadata.webSearch);
     }
   });
 
@@ -1657,6 +1706,62 @@ describe('planRunUpdate', () => {
     // 行身份稳定；没被碰的那一行逐字不变
     expect(changed?.branch).toBe('test/r-1');
     expect(next.candidates.find((candidate) => candidate.id === 'r-2')).toEqual(untouched);
+  });
+
+  /**
+   * 只改 Web Search（其余身份格不动）⇒ 只有那一行重置，且快照写新开关值。
+   * 与只改强度同一条接线判据：`resolveRunCandidates` 归一的布尔必须真的走进 `isSameCandidateTarget`，
+   * 否则界面显示「开了」、保存后服务端仍按关闭跑——而这一行还被判成「没改」。
+   */
+  it('只改某候选的 Web Search ⇒ 只有那一行重置且快照写新开关，其余行逐字不变', () => {
+    const untouched = judgedCandidate('r-2');
+    const run = ranRun({
+      candidates: [
+        judgedCandidate('r-1', { webSearch: false }),
+        untouched,
+      ],
+    });
+    const input = {
+      caseId: 'c-1',
+      executionMode: 'parallel' as const,
+      useAgentJudge: false,
+      askUser: false,
+      injectMessages: false,
+      candidates: [
+        { id: 'r-1', agentKind: 'cc' as const, providerId: 'p-anthropic', modelId: 'claude-opus-4-6', webSearch: true },
+        { id: 'r-2', agentKind: 'cc' as const, providerId: 'p-anthropic', modelId: 'claude-opus-4-6' },
+      ],
+    };
+
+    const next = planRunUpdate(run, input, resolveRunCandidates(input.candidates, providers), target);
+
+    const changed = next.candidates.find((candidate) => candidate.id === 'r-1');
+    expect(changed?.status).toBe('pending');
+    expect(changed?.score).toBeNull();
+    expect(changed?.diff).toBeNull();
+    expect(changed?.attempts).toBe(0);
+    expect(changed?.webSearch).toBe(true);
+    // 行身份稳定；没被碰的那一行逐字不变（它的 webSearch 缺席 / 未表态，不该被顺手写成 false）
+    expect(changed?.branch).toBe('test/r-1');
+    expect(next.candidates.find((candidate) => candidate.id === 'r-2')).toEqual(untouched);
+  });
+
+  it('Web Search 缺席与显式 false 同义：一次什么都没改的保存不重置那一行', () => {
+    const absent = judgedCandidate('r-1');
+    const run = ranRun({ candidates: [absent] });
+    const input = {
+      caseId: 'c-1',
+      executionMode: 'parallel' as const,
+      useAgentJudge: false,
+      askUser: false,
+      injectMessages: false,
+      candidates: [
+        { id: 'r-1', agentKind: 'cc' as const, providerId: 'p-anthropic', modelId: 'claude-opus-4-6', webSearch: false },
+      ],
+    };
+
+    const next = planRunUpdate(run, input, resolveRunCandidates(input.candidates, providers), target);
+    expect(next.candidates[0]).toEqual(absent);
   });
 
   it('resolveRunCandidates：供应商不存在 / 模型不在清单 / 协议不匹配三条各自抛出（与创建同一份）', () => {

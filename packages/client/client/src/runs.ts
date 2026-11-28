@@ -229,6 +229,14 @@ export interface AgentOptionGroup {
    */
   efforts: readonly string[];
   /**
+   * 这一家**有没有内置 Web Search 工具**（服务端来自注册表元数据的 `webSearch`）。
+   *
+   * 界面据此把候选的 Web Search 开关置灰：`false` 的家（今天的 Pi Coding Agent）打开后
+   * 请求里根本没有那件工具，说「打开」就是一句假话。`undefined`（元数据还没到）按乐观的
+   * `true` 处置，最终由服务端校验兜底。
+   */
+  webSearch: boolean;
+  /**
    * 消息能力声明：五格各带 `source` / `reason`，外加 `notes`。
    *
    * **逐格原样来自服务端**（api 从 agents 注册表元数据透出）。数据层不许裁剪、也不许在这一层
@@ -607,6 +615,8 @@ export function useRunModelOptions(): {
   options: AgentOptionGroup[] | undefined;
   optionsFor: (agentKind: AgentKind) => AgentModelOption[];
   capabilityOf: (agentKind: AgentKind) => { usage: boolean; cancelMidTurn: boolean };
+  /** 这一家有没有内置 Web Search 工具；未知 kind 乐观返回 true（最终由服务端校验兜底） */
+  webSearchOf: (agentKind: AgentKind) => boolean;
   messageCapabilityOf: (agentKind: AgentKind) => MessageCapability | null;
   turnInjectionOf: (agentKind: AgentKind) => TurnInjectionCapability | null;
   isLoading: boolean;
@@ -629,6 +639,17 @@ export function useRunModelOptions(): {
         ? OPTIMISTIC_CAPABILITY
         : { usage: group.usage, cancelMidTurn: group.cancelMidTurn };
     },
+    [byKind],
+  );
+  /**
+   * 这一家有没有内置 Web Search 工具。
+   *
+   * **未知 kind 乐观返回 `true`**（与 `capabilityOf` 同一条口径）：元数据还没到时把开关置灰
+   * 会把一个合法动作挡掉；真不支持的家由服务端 `resolveRunCandidates` 当场拒绝，
+   * 而不是让界面先猜一个「不支持」。
+   */
+  const webSearchOf = useCallback(
+    (agentKind: AgentKind): boolean => byKind.get(agentKind)?.webSearch ?? true,
     [byKind],
   );
   /**
@@ -655,5 +676,5 @@ export function useRunModelOptions(): {
     [byKind],
   );
 
-  return { options: data, optionsFor, capabilityOf, messageCapabilityOf, turnInjectionOf, isLoading, error };
+  return { options: data, optionsFor, capabilityOf, webSearchOf, messageCapabilityOf, turnInjectionOf, isLoading, error };
 }

@@ -3,8 +3,9 @@
  * 注意：
  *  - `run()` 的骨架由 `runTurn` 提供，本文件只负责厂商特有的三件事：注入、拿停止句柄、投影消息；
  *  - 输入的 `route` 只读，绝不写 `process.env`（不变量 1/2）；
- *  - 禁用名单**随模型名分档**：`modelId` 含 `claude` 时放行 `WebSearch`，其余模型禁用
- *    （判据与理由见 `disallowedToolsFor`）；名单里另六项与模型无关，任何模型都禁；
+ *  - 禁用名单**随候选开关 / 模型名分档**：`webSearch` 显式 true 时放行 `WebSearch`、显式 false
+ *    时禁用；**未表态**时 `modelId` 含 `claude` 才放行、其余模型禁用（判据与理由见
+ *    `disallowedToolsFor`）。名单里另六项与模型 / 开关无关，任何模型都禁；
  *  - `settingSources` 与 `settings` **必须成对给**：
  *    打开 settings 才能读到被测仓库的 `CLAUDE.md` / 项目配置，而打开之后仓库自带的
  *    `.claude/settings.json` 的 `env` 块就能改写本次路由 ⇒ 用 `settings.env`（flag 档，
@@ -79,18 +80,22 @@ const ALWAYS_DISALLOWED_TOOLS: readonly string[] = [
 ];
 
 /**
- * 只在**非 Claude 模型**上禁用的工具（用户口径）：
- * `modelId` 里含 `claude`（大小写不敏感）时放行 `WebSearch`，其余模型禁用它。
+ * 随候选级 Web Search 开关（或模型名）变化的工具名单：`WebSearch`。
  *
- * 为什么按模型名分档：`WebSearch` 是厂商**服务端**执行的工具，第三方模型走同一网关时未必实现它
- * ——「网关对这些命名空间工具回 400」（codex 侧因此无条件关掉 `web_search`，
- * 见 `buildCodexConfig`）。真正的 Claude 模型没这个顾虑，于是把这一格交给模型名决定：
- * 名单里其余六项与模型无关，任何模型都不放行。
+ * 三档语义（由 `AgentRunInput.webSearch` 给）：
+ *   · `true` —— 任何模型都**不禁** `WebSearch`：用户显式要搜索工具，网关是否兑现由供应商支持决定；
+ *   · `false` —— 任何模型都**禁**：关闭必须真的从模型工具面里摘掉，不能只是「不主动加」；
+ *   · `undefined` —— **保持既有行为**：`modelId` 里含 `claude`（大小写不敏感）时放行，
+ *     其余模型禁用。评分 / 用例同步两处不传这一格，走的就是这一档。
+ *
+ * 为什么默认按模型名分档：`WebSearch` 是厂商**服务端**执行的工具，第三方模型走同一网关时未必实现它
+ * ——「网关对这些命名空间工具回 400」（codex 侧因此默认关掉 `web_search`，
+ * 见 `buildCodexConfig`）。真正的 Claude 模型没这个顾虑，于是「未表态」时把这一格交给模型名决定。
  *
  * ⚠️ 判据是 `route.modelId` 的**子串**（大小写不敏感），不是白名单：网关侧形如
  * `anthropic/claude-sonnet-4-6` / `jd/Claude-4.5` 的写法都算「Claude 模型」。
  */
-const NON_CLAUDE_DISALLOWED_TOOLS: readonly string[] = ['WebSearch'];
+const WEB_SEARCH_DISALLOWED_TOOLS: readonly string[] = ['WebSearch'];
 
 /** 关闭思考的档名（契约与界面统一用 `off`；这一家翻成 `thinking: { type: 'disabled' }`） */
 const CLAUDE_OFF_EFFORT = EFFORT_OFF;
@@ -189,10 +194,16 @@ export function hostDisablesBetas(
   return null;
 }
 
-/** 本次运行的禁用名单：无条件那六项 + （非 Claude 模型时的）`WebSearch` */
-function disallowedToolsFor(modelId: string): string[] {
-  const claudeModel = /claude/i.test(modelId);
-  return [...ALWAYS_DISALLOWED_TOOLS, ...(claudeModel ? [] : NON_CLAUDE_DISALLOWED_TOOLS)];
+/**
+ * 本次运行的禁用名单：无条件那六项 + 「要不要禁 `WebSearch`」那一条。
+ *
+ * `webSearch` 的三档语义见 `WEB_SEARCH_DISALLOWED_TOOLS`：显式 `true` 放行、显式 `false` 禁用、
+ * 未表态时按模型名分档（含 `claude` 放行，其余禁用）。写成三态而不是布尔，是为了让
+ * 「候选执行」（永远显式给值）与「评分 / 用例同步」（不表态）各自的行为都能被读到。
+ */
+function disallowedToolsFor(modelId: string, webSearch: boolean | undefined): string[] {
+  const banWebSearch = webSearch === false || (webSearch === undefined && !/claude/i.test(modelId));
+  return [...ALWAYS_DISALLOWED_TOOLS, ...(banWebSearch ? WEB_SEARCH_DISALLOWED_TOOLS : [])];
 }
 
 /**
@@ -575,7 +586,7 @@ async function startClaudeCode(context: TurnContext): Promise<TurnStart> {
       // `strictMcpConfig` 刻意不传：保持关闭 = 不压制被测仓库自带的 `.mcp.json`。
       ...(Object.keys(mcpServers).length === 0 ? {} : { mcpServers }),
       settingSources: [...CLAUDE_SETTING_SOURCES],
-      disallowedTools: disallowedToolsFor(input.route.modelId),
+      disallowedTools: disallowedToolsFor(input.route.modelId, input.webSearch),
       /**
        * **续接**：`input.resume` 给了就落到厂商的 `resume`（SDK 拼成 CLI 的 `--resume`）。
        *
@@ -1443,6 +1454,11 @@ export const claudeCodeProvider: AgentProvider = {
     // `off`（它走 `thinking: { type: 'disabled' }`，不是 `effort` 的取值）；`max` 是
     // 「select models only」，但那由模型侧决定，智能体这一层能收的就是这些
     reasoningEfforts: [EFFORT_OFF, 'low', 'medium', 'high', 'xhigh', 'max'],
+    /**
+     * 内置 `WebSearch` 工具由 CLI 提供：候选开关打开时从 `disallowedTools` 名单里摘掉，
+     * 关闭时加回去。能不能真正搜到由模型 / 网关兑现 hosted 工具的能力决定（非 Claude 模型尤其）。
+     */
+    webSearch: true,
   },
   run: (input: AgentRunInput): Promise<AgentRunResult> =>
     runTurn(input, {

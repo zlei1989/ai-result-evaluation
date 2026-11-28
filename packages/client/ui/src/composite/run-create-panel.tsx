@@ -20,19 +20,21 @@
  *      `mode` 与 `initial` 是**判别联合**（不是两个各自可选的格子）：`mode="edit"` 却没给 `initial`
  *      会让编译器当场拒绝，运行期还有一层 `return null` 兜底——理由见 `RunCreatePanelProps` 的注释。
  *   7. **候选是一张 small Table**（与设置页「模型清单」同一形态）：一行一个候选，
- *      列序智能体 ｜ 模型 ｜ 思考强度 ｜（无标题的）操作列。竖排标签在多候选时是最贵的高度（右栏只有
+ *      列序智能体 ｜ 模型 ｜ 思考强度 ｜ Web Search ｜（无标题的）操作列。竖排标签在多候选时是最贵的高度（右栏只有
  *      ~545px 宽，每个候选白多一行标签），故字段名交给**列头**承担，控件的可访问名改由各自的
  *      `aria-label` 承担（列头 `<th>` 不会成为输入框的可访问名）；操作列**右对齐**、三个图标按钮
  *      按 **上移 / 下移 / 删除**排（用户口径），把「删除」「操作」这些字面宽度还给内容。
- *   8. **窄栏时首列与操作列钉在两侧**：右栏窄到装不下四列时，表格内部横向
- *      滚动，`智能体` 留在左边、三个图标按钮留在右边，中间两列从下面滑过。判据是
+ *      Web Search 是**候选级开关**（默认关），列头问号只解释通用前提「需要模型供应商支持」；
+ *      结构上没有这件工具的家（今天的 pi）由 `webSearchSupportedFor` 注入置灰，并给点名 Tooltip。
+ *   8. **窄栏时首列与右侧两列钉在两侧**：右栏窄到装不下五列时，表格内部横向
+ *      滚动，`智能体` 留在左边、Web Search 与三个图标按钮留在右边，中间三列从下面滑过。判据是
  *      `CANDIDATE_TABLE_MIN_WIDTH`（表格最小宽度，见该常量的注释：它就是「装得下」的分界）。
  *      三处**必须同时在场**，少一处就静默退回「溢出到容器外面、够不到」的老样子：
- *      ① `scroll={{ x: 数值 }}`、② 首列 `fixed: 'left'`、③ 操作列 `fixed: 'right'`。
+ *      ① `scroll={{ x: 数值 }}`、② 首列 `fixed: 'left'`、③ Web Search 与操作列 `fixed: 'right'`。
  *   9. **备注**（「用例」下方那一格）是可选用户注解，空串 = 没写；它只影响列表「标题」列与
  *      详情顶部信息卡的展示，**不参与任何候选的「同一件事」判定**——只改备注保存不会作废任何行。
  */
-import { ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
+import { ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, PlusOutlined, QuestionCircleOutlined } from '@ant-design/icons';
 import { Alert, Button, Flex, Form, Input, Modal, Radio, Select, Switch, Table, Tag, Tooltip, Typography } from 'antd';
 import type { FormListFieldData } from 'antd';
 import type { ReactNode } from 'react';
@@ -77,6 +79,12 @@ interface RunCreatePanelBaseProps {
   cases?: TestCase[];
   /** 按智能体取候选池；返回空数组即「该智能体没有可用的模型」 */
   modelOptionsFor: (agentKind: AgentKind) => RunModelOption[];
+  /**
+   * 这一家有没有内置 Web Search 工具（来自 `AgentOptionGroup.webSearch`）。
+   * **不传 = 都支持**（旧调用方与组件用例零改动）；返回 `false` 时该行开关置灰，
+   * 并在提交前强制归一成 `false`——不能让人打开一个厂商侧根本不存在的工具。
+   */
+  webSearchSupportedFor?: (agentKind: AgentKind) => boolean;
   /**
    * 设置页是否配了默认评分智能体。`false` 且开关打开时给内联 Alert ——
    * 否则要等候选 agent 跑完几分钟之后才在评分阶段炸（与「模型池为空」同一条口径：
@@ -135,7 +143,18 @@ export interface RunFormValues {
    * contracts 的 `isSameCandidateTarget` 把 effort 一起比（一侧没给就算改了档位）——
    * 少回传这一格，一次什么都没改的保存也会重置那一行（分数与产物当场消失）。
    */
-  candidates: { id?: string; agentKind: AgentKind; providerId: string; modelId: string; effort?: string }[];
+  candidates: {
+    id?: string;
+    agentKind: AgentKind;
+    providerId: string;
+    modelId: string;
+    effort?: string;
+    /**
+     * 候选级 Web Search 开关。表单**总是**显式交出一个布尔值（没碰过 = false，不支持的家强制 false）；
+     * 编辑时也原样回传：更新端点同样是全量替换语义，漏掉这一格会让服务端把「开着」判成「关了」。
+     */
+    webSearch?: boolean;
+  }[];
 }
 
 /** 表单内部的候选值：模型用编码值承载 (providerId, modelId)，编辑时另带原候选 id */
@@ -146,6 +165,8 @@ interface CandidateFormValue {
   modelKey?: string;
   /** 思考强度：裸字符串（档位名里没有 `::` 那种分隔符风险，不编码） */
   effort?: string;
+  /** Web Search 开关：`Form.Item` 的 `checked` 布尔；没碰过时是 `undefined`，提交前归一成 false */
+  webSearch?: boolean;
 }
 
 interface FormValues {
@@ -212,7 +233,7 @@ function poolSignature(candidates: FormValues['candidates']): string {
 }
 
 /**
- * 候选表里一候选的**派生数据**：把「候选智能体 → 候选池 → 选中的模型」这条链算一次，四列共用。
+ * 候选表里一候选的**派生数据**：把「候选智能体 → 候选池 → 选中的模型」这条链算一次，各列共用。
  * 放在渲染前算而不是每列各算一遍：模型列要池子、强度列要「选中模型的档位」，
  * 各算一遍就得把同一段推导抄两次（两份必然漂移 —— 强度列漏看 `selected` 就会列出一个当前组合
  * 根本不支持的档，提交后被服务端 400 拦下）。
@@ -226,25 +247,31 @@ interface CandidateDraft {
   pool: RunModelOption[];
   /** 候选选中的模型；池子里找不到时为 `undefined`（脏值不猜，强度一个都不列） */
   selected?: RunModelOption;
+  /**
+   * 这一行**不支持 Web Search** 时的置灰原因（`null` = 支持或还没选智能体）。
+   * 文案由 `AGENT_LABELS` 拼，列头提示只负责通用原因（「需要模型供应商支持」）。
+   */
+  webSearchUnsupportedReason: string | null;
 }
 
 /**
- * 候选表三列的宽度（px），浏览器里量出来的（紧凑密度，右栏 676px 宽）。
+ * 候选表各列的宽度（px），浏览器里量出来的（紧凑密度，右栏 676px 宽）。
  * **模型列刻意不给宽度**：它是唯一需要吃掉剩余宽度的列，实测拿到 362px —— 长模型名 + 来源 Tag +
  * 窗口 Tag 一行放得下，不省略；写死宽度反而会在分隔条变窄时把模型名挤成省略号。
  *
  * 操作列的 80 = 三个图标按钮各 21px（紧凑密度下的 `ant-btn-sm` 图标按钮）+ 按钮间距 2px×2
  * + 单元格左右内边距各 4px + 余量，实测三个按钮贴右排开、右边距单元格右边 4px。
- * 130 / 120 按最长的内容量给：`Claude Code`、`自动拉取` / `手工维护` 的 Tag、`high（推荐）` 的档位标签。
+ * 120 / 112 按最长的内容量给：`Claude Code`、`自动拉取` / `手工维护` 的 Tag、`high（推荐）` 的档位标签。
+ * Web Search 的 96 = 列头英文 `Web Search` + 问号图标 + 开关，按最宽的一项给（开关本身只有 ~44px）。
  *
- * ⚠️ jsdom 没有布局引擎，**宽度量不了**：这三条数只能真机冒烟看，
+ * ⚠️ jsdom 没有布局引擎，**宽度量不了**：这几条数只能真机冒烟看，
  * 组件用例里没有、也不该有一条假装在量宽度的断言（那会是一条永远不会失败的守卫）。
  */
-const CANDIDATE_COLUMN_WIDTH = { agent: 130, effort: 120, actions: 80 } as const;
+const CANDIDATE_COLUMN_WIDTH = { agent: 120, effort: 112, webSearch: 96, actions: 80 } as const;
 
 /**
- * 候选表的最小宽度（px）：右栏窄于它时**才**横向滚动，并把首列 / 操作列钉在两侧
- * （见下面 Table 的 `scroll` 与两处 `fixed`）。
+ * 候选表的最小宽度（px）：右栏窄于它时**才**横向滚动，并把首列 / 右侧两列钉在两侧
+ * （见下面 Table 的 `scroll` 与三处 `fixed`）。
  *
  * 为什么必须有这个数，而不是继续靠「列宽之和」自然撑开：不给 `scroll.x` 时 rc-table 不设
  * 任何宽度，`table-layout` 停在 `auto`，表格会**溢出到容器外面**——实测右栏内容宽 404px、
@@ -253,14 +280,14 @@ const CANDIDATE_COLUMN_WIDTH = { agent: 130, effort: 120, actions: 80 } as const
  * `width` + `minWidth: 100%` 落到表格上、并把 `table-layout` 切成 `fixed`，溢出变成**表格内部**
  * 的横向滚动，`position: sticky` 的固定列也才有意义。
  *
- * 636 = 三列宽（130 / 120 / 80，见上）+ 模型列 306（**差值即模型列在最小表宽下的可用宽度**）。
- * **模型列是唯一不给宽度的列**（它吃剩余宽度），而 306 已经盖住它在真机上「模型名 + 供应商名 +
+ * 709 = 四列宽（120 / 112 / 96 / 80，见上）+ 模型列 301（**差值即模型列在最小表宽下的可用宽度**）。
+ * **模型列是唯一不给宽度的列**（它吃剩余宽度），而 301 已经盖住它在真机上「模型名 + 供应商名 +
  * 来源 Tag + 窗口 Tag」所需的宽度（实测这三个片段在默认密度下约 302px，差的那一点由供应商名 /
- * 模型名自己的省略号吸收）。也就是说 636 是**坏掉与没坏掉的分界**：≥636 时四列全都看得见、不滚
- * （表格按 `minWidth: 100%` 铺满容器，多出来的宽度按比例分给各列），<636 时横向滚动、首列与操作列
- * 留在两侧。这个数只由真机冒烟记录看着（同下条 ⚠️）。
+ * 模型名自己的省略号吸收）。也就是说 709 是**坏掉与没坏掉的分界**：≥709 时五列全都看得见、不滚
+ * （表格按 `minWidth: 100%` 铺满容器，多出来的宽度按比例分给各列），<709 时横向滚动、首列与右侧
+ * 两列留在两侧。这个数只由真机冒烟记录看着（同下条 ⚠️）。
  */
-const CANDIDATE_TABLE_MIN_WIDTH = 636;
+const CANDIDATE_TABLE_MIN_WIDTH = 709;
 
 /**
  * 表格单元格里的 `Form.Item` 一律贴底（`marginBottom: 0`）。
@@ -299,6 +326,7 @@ export function RunCreatePanel(props: RunCreatePanelProps): ReactNode {
   const {
     cases,
     modelOptionsFor,
+    webSearchSupportedFor,
     judgeAgentConfigured,
     saving,
     onSubmit,
@@ -310,6 +338,15 @@ export function RunCreatePanel(props: RunCreatePanelProps): ReactNode {
 
   const [form] = Form.useForm<FormValues>();
   const [modal, contextHolder] = Modal.useModal();
+  /**
+   * 能力声明的**重挂载签名**：`webSearchSupportedFor` 是异步到的（`/api/runs/model-options` 首帧
+   * 未到时一律乐观 true）。表格那层订阅只认表单值（`poolSignature`），能力位变化不会触发表格重画
+   * ⇒ 用一个只随能力位变化的 key 把那一层 `Form.Item` 重挂载一次，开关才会从「暂时可点」变成
+   * 「置灰」。签名在能力位稳定时不变，重挂载只在首次元数据到位时发生一次。
+   */
+  const webSearchCapabilitySignature = AGENT_KINDS
+    .map((kind) => `${kind}:${webSearchSupportedFor?.(kind) ?? true}`)
+    .join('|');
 
   /**
    * 运行期兜底（判别联合挡不住 `as` 断言与 JS 调用方）：`mode="edit"` 却没给 `initial` ⇒
@@ -379,6 +416,9 @@ export function RunCreatePanel(props: RunCreatePanelProps): ReactNode {
       const decoded = row.modelKey === undefined ? null : decodeModelKey(row.modelKey);
       // 表单规则已保证三者都有值；这里再挡一次是让「类型上可能缺失」不变成静默的坏数据
       if (row.agentKind === undefined || decoded === null) continue;
+      // 不支持 Web Search 的家强制 false：即使元数据晚到、开关曾短暂可点，也绝不把 true 交出去。
+      // 其余情况按父组件的布尔归一；没碰过 = false。
+      const webSearchSupported = webSearchSupportedFor?.(row.agentKind) ?? true;
       candidates.push({
         // id 也按需带：只有编辑模式的候选才有它（创建路径不接受行身份）
         ...(row.id === undefined ? {} : { id: row.id }),
@@ -387,6 +427,8 @@ export function RunCreatePanel(props: RunCreatePanelProps): ReactNode {
         modelId: decoded.modelId,
         // 强度按需带：没选就**不写这个键**（服务端把「没说」与「说了某个档」分得很清）
         ...(row.effort === undefined ? {} : { effort: row.effort }),
+        // Web Search 总是显式交布尔：不支持的家强制 false；支持的家按用户开关（没碰过 = false）
+        webSearch: webSearchSupported && row.webSearch === true,
       });
     }
     if (values.caseId === undefined || candidates.length === 0) return;
@@ -461,6 +503,9 @@ export function RunCreatePanel(props: RunCreatePanelProps): ReactNode {
               agentKind: row.agentKind,
               modelKey: encodeModelKey(row.providerId, row.modelId),
               ...(row.effort === undefined ? {} : { effort: row.effort }),
+              // 老 run.json 缺席读 false；不支持的家即使快照里有 true（不该出现）也回填 false，
+              // 免得一个 disabled 的开关显示着「开」、保存时又被强制改掉
+              webSearch: (webSearchSupportedFor?.(row.agentKind) ?? true) && row.webSearch === true,
             })),
           }
       }
@@ -570,13 +615,15 @@ export function RunCreatePanel(props: RunCreatePanelProps): ReactNode {
                 （模型池跟着候选智能体、强度档位跟着候选模型）。原来这一层订阅挂在**每个候选**上，
                 改成表格后列渲染全在同一个闭包里，逐行订阅反而要多挂一层 —— 判据见 `poolSignature`。 */}
             <Form.Item
+              // 能力位变化时重挂载：`shouldUpdate` 只认表单值，管不到异步到的 `webSearchSupportedFor`
+              key={webSearchCapabilitySignature}
               noStyle
               shouldUpdate={(prev: FormValues, next: FormValues) =>
                 poolSignature(prev.candidates) !== poolSignature(next.candidates)
               }
             >
               {({ getFieldValue }) => {
-                // 每个候选的派生数据只算一次，四列共用（理由见 CandidateDraft 的注释）
+                // 每个候选的派生数据只算一次，各列共用（理由见 CandidateDraft 的注释）
                 const candidates: CandidateDraft[] = fields.map((field) => {
                   const agentKind = getFieldValue(['candidates', field.name, 'agentKind']) as AgentKind | undefined;
                   const pool = agentKind === undefined ? [] : modelOptionsFor(agentKind);
@@ -595,6 +642,11 @@ export function RunCreatePanel(props: RunCreatePanelProps): ReactNode {
                           (option) =>
                             option.providerId === decoded.providerId && option.modelId === decoded.modelId,
                         ),
+                    // 不支持的家（今天的 pi）开关置灰：列头提示只给通用原因，这一行给点名原因
+                    webSearchUnsupportedReason:
+                      agentKind !== undefined && (webSearchSupportedFor?.(agentKind) ?? true) === false
+                        ? `${AGENT_LABELS[agentKind]} 没有内置 Web Search 工具`
+                        : null,
                   };
                 });
                 return (
@@ -603,8 +655,8 @@ export function RunCreatePanel(props: RunCreatePanelProps): ReactNode {
                     // 候选没有「第几页」这回事：每个候选都是这次评测要跑的东西，藏起来等于少跑
                     pagination={false}
                     // **必须给 `x`，且必须是数值**：这一格就是「宽度不足」的判据本身 —— 表格拿到
-                    // `width: 636px` + `min-width: 100%`，于是右栏窄于 636 时它在容器内部横向滚动
-                    // （首列与操作列钉在两侧），宽于 636 时按 100% 铺满、一条滚动条都不出现。
+                    // `width: 709px` + `min-width: 100%`，于是右栏窄于 709 时它在容器内部横向滚动
+                    // （首列与右侧两列钉在两侧），宽于 709 时按 100% 铺满、一条滚动条都不出现。
                     // 给 `true` 等于没有下限（rc-table 把宽度写成 `auto`、`table-layout` 落回 `auto`，
                     // 表格照样溢出到容器外面）；给 `'max-content'` 则按最宽内容撑开 —— 两者都让固定列失效。
                     scroll={{ x: CANDIDATE_TABLE_MIN_WIDTH }}
@@ -618,7 +670,7 @@ export function RunCreatePanel(props: RunCreatePanelProps): ReactNode {
                       {
                         title: '智能体',
                         width: CANDIDATE_COLUMN_WIDTH.agent,
-                        // 钉在左边：横向滚动时中间两列从它下面滑过，
+                        // 钉在左边：横向滚动时中间三列从它下面滑过，
                         // 「这个候选是哪个智能体」始终看得见。定位是 rc-table 的 `getCellFixedInfo`
                         // 按**实测列宽**算出的 `position: sticky; left: …`，故宽度那一格必须留着。
                         fixed: 'left',
@@ -642,15 +694,20 @@ export function RunCreatePanel(props: RunCreatePanelProps): ReactNode {
                             >
                               <Select
                                 // 可访问名：字段名现在只在**列头**里（`<th>` 不会成为输入框的可访问名），
-                                // 去掉 `label` 后必须由控件自己承担，否则三个下拉都成了无名控件
+                                // 去掉 `label` 后必须由控件自己承担，否则三个下拉与一个开关都成了无名控件
                                 aria-label="智能体"
                                 options={AGENT_KINDS.map((kind) => ({ value: kind, label: AGENT_LABELS[kind] }))}
                                 // 换智能体必须作废候选已选的**模型与强度**：前者可能是协议不匹配的组合，
                                 // 后者是「模型 × 智能体」的函数 —— 留着它，界面会显示一个当前组合根本不支持的档，
                                 // 提交后被服务端 400 拦下（响是响，但对用户是一次莫名其妙的失败）。
-                                onChange={() => {
+                                // Web Search 只在换成「没有这件工具」的家时强制关掉：支持的家之间互通，
+                                // 保留用户的开关意图（换回支持的家时不用再点一次）。
+                                onChange={(agentKind: AgentKind) => {
                                   form.setFieldValue(['candidates', row.field.name, 'modelKey'], undefined);
                                   form.setFieldValue(['candidates', row.field.name, 'effort'], undefined);
+                                  if ((webSearchSupportedFor?.(agentKind) ?? true) === false) {
+                                    form.setFieldValue(['candidates', row.field.name, 'webSearch'], false);
+                                  }
                                 }}
                               />
                             </Form.Item>
@@ -736,6 +793,53 @@ export function RunCreatePanel(props: RunCreatePanelProps): ReactNode {
                             />
                           </Form.Item>
                         ),
+                      },
+                      {
+                        /**
+                         * 候选级 Web Search 开关（用户口径：放在「思考强度」右侧）。
+                         * 列头的问号只解释**通用前提**（需要模型供应商支持）；某一家结构上没有时，
+                         * 开关自己置灰并挂点名 Tooltip（`webSearchUnsupportedReason`）。
+                         */
+                        title: (
+                          <Flex align="center" gap={4} wrap="nowrap">
+                            <span>Web Search</span>
+                            <Tooltip title="需要模型供应商支持">
+                              <QuestionCircleOutlined aria-label="Web Search 说明" />
+                            </Tooltip>
+                          </Flex>
+                        ),
+                        width: CANDIDATE_COLUMN_WIDTH.webSearch,
+                        // 与操作列一起钉右：右栏默认只有 420px，开关若跟着中间的强度列滚走，
+                        // 使用者要先横向滚才够得到它 —— 而它是这一列唯一的内容（同操作列的理由）。
+                        fixed: 'right',
+                        render: (_value, row) => {
+                          /**
+                           * `Form.Item` 必须直接包住 `Switch`（值的注入靠它克隆唯一子元素）。
+                           * 不支持的家把**整个 Form.Item 包进 Tooltip 的 wrapper**，而不是让
+                           * Tooltip 当 Form.Item 的子元素——否则 `checked` / `onChange` 会挂到
+                           * Tooltip 上，开关永远不受控。
+                           */
+                          const switchNode = (
+                            <Form.Item
+                              name={[row.field.name, 'webSearch']}
+                              valuePropName="checked"
+                              style={CELL_ITEM_STYLE}
+                            >
+                              <Switch
+                                aria-label="Web Search"
+                                size="small"
+                                disabled={row.webSearchUnsupportedReason !== null}
+                              />
+                            </Form.Item>
+                          );
+                          return row.webSearchUnsupportedReason === null ? (
+                            switchNode
+                          ) : (
+                            <Tooltip title={row.webSearchUnsupportedReason}>
+                              <span style={{ display: 'inline-block' }}>{switchNode}</span>
+                            </Tooltip>
+                          );
+                        },
                       },
                       {
                         // 列名留空（二稿口径）：三个按钮各自带 Tooltip 与 `aria-label`，

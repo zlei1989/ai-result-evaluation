@@ -77,7 +77,7 @@ export interface CodexInjectionScenario {
 }
 
 /** 一次运行：`withPort` 决定挂不挂注入面（两臂唯一的自变量） */
-async function runOnce(root: string, withPort: boolean): Promise<CodexInjectionRun> {
+async function runOnce(root: string, withPort: boolean, webSearch?: boolean): Promise<CodexInjectionRun> {
   const cwd = join(root, withPort ? 'workspace-delivery' : 'workspace-control');
   const configHome = join(root, withPort ? '.agenthome-delivery' : '.agenthome-control');
   mkdirSync(cwd, { recursive: true });
@@ -144,6 +144,7 @@ async function runOnce(root: string, withPort: boolean): Promise<CodexInjectionR
       route: { protocolType: 'openai', baseUrl: upstream.url, apiKey: PLACEHOLDER_KEY, modelId: CODEX_INJECTION_MODEL },
       signal: controller.signal,
       onEvent: collectEvents(events),
+      ...(webSearch === undefined ? {} : { webSearch }),
       ...(withPort ? { inject: port } : {}),
     }));
     const firstBody = upstream.records[0]?.body as { tools?: Array<{ type?: string; name?: string }> } | undefined;
@@ -181,4 +182,20 @@ export async function runCodexInjectionScenario(): Promise<CodexInjectionScenari
 /** 用例收尾删临时目录（与另两份真路径夹具同一个出口） */
 export function cleanupCodexInjectionScenario(scenario: CodexInjectionScenario): void {
   removeTreeWithRetry(scenario.root);
+}
+
+/** 一次**只验 Web Search**的真路径：同一套装配，`webSearch: true`，判据是厂商出站工具表 */
+export interface CodexWebSearchScenario {
+  webSearchOn: CodexInjectionRun;
+  root: string;
+}
+
+export async function runCodexWebSearchScenario(): Promise<CodexWebSearchScenario> {
+  const root = mkdtempSync(join(tmpdir(), 'codex-web-search-'));
+  try {
+    return { webSearchOn: await runOnce(root, false, true), root };
+  } catch (error) {
+    removeTreeWithRetry(root);
+    throw error;
+  }
 }

@@ -91,6 +91,11 @@ export interface AgentOptionGroup {
   /** 该智能体能收的思考强度档位（注册表元数据）；界面用它解释「为什么只有这几档」 */
   efforts: readonly string[];
   /**
+   * 这一家**有没有内置 Web Search 工具**（注册表元数据的 `webSearch`）。
+   * 界面用它把候选的 Web Search 开关置灰；`false` 的家由创建 / 编辑校验再拒一次。
+   */
+  webSearch: boolean;
+  /**
    * **消息能力声明**。
    *
    * 五格（思考文本 / 工具入参 / 工具结果 / 子任务 / 流式增量）各自带 `source` 与 `reason`，
@@ -147,6 +152,12 @@ export interface ResolvedRunCandidate {
    * 缺省 = 表单没选——「没说」与「说了 high」在快照里必须分得开，落盘时**不写这个键**。
    */
   effort?: string;
+  /**
+   * 这个候选要不要在模型请求里带 Web Search 工具。**由这里归一成布尔**：
+   * 入参缺席（老客户端 / 老数据）读作 `false`——开关只有两态，没有「未指定」。
+   * 落盘时总是显式写这个布尔值（新快照不再有「缺这一格」的形态）。
+   */
+  webSearch: boolean;
 }
 
 /**
@@ -188,6 +199,17 @@ export function resolveRunCandidates(
         }),
       );
     }
+    // Web Search 能力校验（第二道闸）：表单已经把不支持的家置灰，这里拦的是**绕过表单直接打接口**。
+    // 开关只有两态：`webSearch === true` 才算「要开」；缺席 / false 都不需要校验。
+    if (candidate.webSearch === true && !metadata.webSearch) {
+      throw new ServiceError(
+        'INVALID_QUERY',
+        `${displayName} 没有内置 Web Search 工具：不能为它开启网络搜索。请关闭这一格，或改用支持 Web Search 的智能体（Claude Code / Codex / DeepSeek Harness / OpenClaw）`,
+        {
+          context: { agentKind: candidate.agentKind, webSearch: candidate.webSearch },
+        },
+      );
+    }
     // 强度校验（第二道闸）：表单只列候选，这里拦的是**绕过表单直接打接口**。
     // **只有显式选过才校验**：未选 = 各适配器一个强度键都不下发（由厂商 / 模型默认决定），
     // 拿任何预设档来拦都是替用户做了他没做的决定；这一道只拦「说了某个档、该档不可用」。
@@ -218,6 +240,8 @@ export function resolveRunCandidates(
       baseUrl: provider.baseUrl,
       modelId: candidate.modelId,
       ...(candidate.effort === undefined ? {} : { effort: candidate.effort }),
+      // 开关只有两态：入参缺席读作 false，落盘总是显式布尔（新快照不再有「缺这一格」的形态）
+      webSearch: candidate.webSearch === true,
     };
   });
 }
@@ -247,6 +271,8 @@ function buildCandidate(input: {
   baseUrl: string;
   modelId: string;
   effort?: string;
+  /** 候选级 Web Search 开关；调用方已归一成布尔（入参缺席读作 false） */
+  webSearch: boolean;
 }): EvalCandidate {
   return {
     id: input.candidateId,
@@ -258,6 +284,8 @@ function buildCandidate(input: {
     // 强度进快照：它是**这个候选的配置**，必须跟着行一起被重跑、被展示、被比较。
     // 缺省时**不写这个键**（而不是写 undefined）：落盘物要干净，且「没说」与「说了 high」要分得开。
     ...(input.effort === undefined ? {} : { effort: input.effort }),
+    // 开关总是显式写：新快照没有「缺这一格」，旧 run.json 由契约的 optional 读成关闭
+    webSearch: input.webSearch,
     status: 'pending',
     branch: `test/${input.candidateId}`,
     // 工作区路径在创建时就能算出来：编排层建目录时用的是同一个 core 函数，不会漂移。
@@ -316,6 +344,7 @@ export function createRun(input: RunCreate): EvalRun {
       baseUrl: candidate.baseUrl,
       modelId: candidate.modelId,
       effort: candidate.effort,
+      webSearch: candidate.webSearch,
     }),
   );
 
@@ -477,6 +506,8 @@ export function listAgentModelOptions(): AgentOptionGroup[] {
       usage: metadata.capability.usage,
       cancelMidTurn: metadata.capability.cancelMidTurn,
       efforts: metadata.reasoningEfforts,
+      // 能力位逐格透出：界面据此把不支持的家置灰，API 校验也读注册表的同一格
+      webSearch: metadata.webSearch,
       // 能力声明**逐格原样透出**（含每格自己的 source / reason 与 notes）：api 不做任何裁剪，
       // 裁一格就等于替厂商重写一句「为什么没有」（见 `AgentOptionGroup.messageCapability`）
       messageCapability: metadata.messageCapability,
@@ -541,6 +572,9 @@ function resetCandidate(current: EvalCandidate, candidate: ResolvedRunCandidate)
   // 故按 resolved 的那一格重建，与 `createRun` 同为「缺省不写这个键」。
   delete next.effort;
   if (candidate.effort !== undefined) next.effort = candidate.effort;
+  // Web Search 与强度同一条：必须按 resolved 的那一格重建（开关只有两态，缺省即 false）。
+  // 留着 `...current` 的旧值等于让用户「关掉搜索」后仍按开着跑，而界面显示关闭——静默的错配。
+  next.webSearch = candidate.webSearch;
   /**
    * 「候选未作答」是同一种「**上一趟**的观测结果」：重置后这个候选还没跑，
    * 留着它会让候选卡片一直挂着上一趟的断言（换模型 / 换用例后尤其刺眼 —— 界面显示
@@ -572,6 +606,7 @@ function newCandidate(run: EvalRun, candidate: ResolvedRunCandidate): EvalCandid
     baseUrl: candidate.baseUrl,
     modelId: candidate.modelId,
     effort: candidate.effort,
+    webSearch: candidate.webSearch,
   });
 }
 

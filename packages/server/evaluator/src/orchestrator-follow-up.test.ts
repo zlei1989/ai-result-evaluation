@@ -31,6 +31,7 @@ import {
   candidateRecordsOf,
   candidateSettled,
   runCandidate,
+  saveRun,
   seedRunnableRun,
   ServiceError,
   TEST_TIMEOUT_MS,
@@ -133,6 +134,13 @@ describe('followUpCandidate：追问复用候选工作区与会话', { timeout: 
     const { runId, candidateId, workspacePath } = await seedJudgedCandidate('codex', 'sess-keep');
     const sentinel = join(workspacePath, 'sentinel.txt');
     writeFileSync(sentinel, '哨兵：工作区被重建就会消失\n', 'utf8');
+    // 追问是**同一候选的又一段执行**：候选上的 Web Search 开关必须继续生效（不是只在首跑那一段）
+    saveRun({
+      ...getRun(runId),
+      candidates: getRun(runId).candidates.map((candidate) => (
+        candidate.id === candidateId ? { ...candidate, webSearch: true } : candidate
+      )),
+    });
     const callsBefore = fakeAgents.calls.length;
 
     fakeAgents.scripts.set('codex', { mode: 'ok', sessionId: 'sess-keep' });
@@ -158,6 +166,7 @@ describe('followUpCandidate：追问复用候选工作区与会话', { timeout: 
     const call = fakeAgents.calls.at(-1);
     expect(call?.resumeSessionId).toBe('sess-keep');
     expect(call?.cwd).toBe(workspacePath);
+    expect(call?.webSearch, '追问必须继承候选级的 Web Search 开关').toBe(true);
     expect(call?.prompt).toContain('接着把第二段也写了');
     expect(after.sessionId).toBe('sess-keep');
   });

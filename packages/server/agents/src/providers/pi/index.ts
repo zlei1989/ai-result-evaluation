@@ -1495,9 +1495,26 @@ export const piProvider: AgentProvider = {
      * `max`（静默升档）、认不出的串更是落到「关闭」那一档，两种都不是用户点的那一档。
      */
     reasoningEfforts: PI_REASONING_EFFORTS,
+    /**
+     * pi 1.3.0 的内置工具只有 `read | bash | powershell | edit | write | grep | find | ls`，
+     * **没有 Web Search**（`@earendil-works/pi-ai` 也只能发 function 工具，没有 hosted 搜索通道）。
+     * 故这一格是 `false`：界面把候选开关置灰、API 拒绝 `webSearch: true`、适配器收到 true 也抛错。
+     * 要真正支持只能新增一个宿主侧搜索工具 + 一个搜索后端，那是另一件事。
+     */
+    webSearch: false,
   },
   /** 运行骨架：装配与凭据投射在 `startPi`，事件归一见本文件头 */
   async run(input: AgentRunInput): Promise<AgentRunResult> {
+    /**
+     * 结构上没有 Web Search 工具 ⇒ 收到显式 true **必须响亮拒绝**，不许静默降级成「没有这个工具」：
+     * 用户以为开了搜索、模型却拿不到，而整条链路没有任何报错——那正是本仓最不接受的一类失败。
+     * 关掉 / 未表态（评分与用例同步）照旧走原路径，行为逐字不变。
+     */
+    if (input.webSearch === true) {
+      throw new Error(
+        'Pi Coding Agent 没有内置 Web Search 工具，不能开启网络搜索：请关闭这一格，或改用 Claude Code / Codex / DeepSeek Harness / OpenClaw',
+      );
+    }
     return runTurn(input, { kind: 'pi', start: startPi });
   },
 };

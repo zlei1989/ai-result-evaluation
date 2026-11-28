@@ -121,17 +121,22 @@ export function codexEffortOf(effort: string): string {
 const CODEX_PROVIDER_ID = 'aieval';
 
 /**
- * 关掉内置 hosted 联网工具的**唯一生效开关**：顶层 `web_search`。
+ * 内置 hosted 联网工具的**两档取值**：顶层 `web_search`。
  *
  * ⚠️ **不是** `tools.web_search`：那一格只是 web search 的**参数容器**（filters / user_location /
  * context size），真机 A/B 两臂里给不给它，出站请求体的工具表**逐字相同**（`web_search` 一直在），
  * 而 `web_search: 'disabled'` 一给，`type:"web_search"` 那一项当场消失（C 臂，含正对照）。
  * 默认值是 `Cached`（= 会带上这件工具）⇒ 不显式关掉就等于一直开着。
  *
- * 为什么要关：本仓的评测面要求四家的工具表尽量可比（claude 只在非 claude 模型上禁 `WebSearch`、
- * dsh 那一侧是凭据缺失挂着），而 hosted 工具由厂商服务端执行、自定义网关上并不保证兑现。
+ * 两档由 `AgentRunInput.webSearch` 决定：显式 true ⇒ `'cached'`（厂商默认档，工具进请求体；
+ * `live` 不在本开关的语义里，避免把「开启」扩大成「强制实时搜索」）；其余（false / 未表态）⇒
+ * `'disabled'`。未表态保持既有行为，评分 / 用例同步两处因此逐字不变。
+ *
+ * 为什么要能关：本仓的评测面要求四家的工具表尽量可比；hosted 工具由厂商服务端执行、
+ * 自定义网关上并不保证兑现。打开时能不能真的搜到，由模型供应商支持决定。
  */
 const CODEX_WEB_SEARCH_OFF = 'disabled';
+const CODEX_WEB_SEARCH_ON = 'cached';
 
 /**
  * 提问工具的两格线程级开关：**两格一起**才让厂商在运行期受理那次调用。
@@ -165,6 +170,12 @@ export interface CodexConfigOptions {
   reasoningEffort?: string | undefined;
   /** MCP 条目（形状由 `toCodexMcpServers` 一处定）；空集整个键都不给 */
   mcpServers?: Record<string, CodexMcpServer> | undefined;
+  /**
+   * 候选级 Web Search 开关（`AgentRunInput.webSearch`）：显式 true ⇒ 顶层 `web_search: 'cached'`
+   * （hosted 工具进请求体）；false / 未表态 ⇒ `'disabled'`（既有行为）。
+   * 见 `CODEX_WEB_SEARCH_ON` / `CODEX_WEB_SEARCH_OFF` 的注释。
+   */
+  webSearch?: boolean | undefined;
   /**
    * 本次运行有没有应答面（`AskUserPort.available`）。`true` ⇒ 打开上面那两格提问开关。
    *
@@ -214,7 +225,7 @@ export interface CodexConfigOptions {
  * 开了开关却没人答，厂商会一直等那一帧（`isBlocking: false` 与 `autoResolutionMs: null` 都不让它自己收场）。
  */
 export function buildCodexConfig(baseUrl: string, options: CodexConfigOptions = {}): Record<string, unknown> {
-  const { contextWindow, reasoningSummary, reasoningEffort, mcpServers, askUser, headers, requestRetries } = options;
+  const { contextWindow, reasoningSummary, reasoningEffort, mcpServers, askUser, headers, requestRetries, webSearch } = options;
   return {
     model_provider: CODEX_PROVIDER_ID,
     model_providers: {
@@ -231,8 +242,9 @@ export function buildCodexConfig(baseUrl: string, options: CodexConfigOptions = 
         ...(headers === undefined || Object.keys(headers).length === 0 ? {} : { http_headers: headers }),
       },
     },
-    // 内置联网工具：开关在**顶层**（见 `CODEX_WEB_SEARCH_OFF`），`tools` 那一格管不到它
-    web_search: CODEX_WEB_SEARCH_OFF,
+    // 内置联网工具：开关在**顶层**（见 `CODEX_WEB_SEARCH_ON/OFF`），`tools` 那一格管不到它。
+    // 只有显式 true 才打开；false 与未表态都落 'disabled'（未表态 = 既有行为）。
+    web_search: webSearch === true ? CODEX_WEB_SEARCH_ON : CODEX_WEB_SEARCH_OFF,
     tools: {
       update_plan: { enabled: true },
       ...(askUser === true ? CODEX_ASK_SWITCH_TOOLS : {}),
@@ -439,6 +451,8 @@ async function startCodex(context: TurnContext, hooks: CodexRuntimeHooks): Promi
       headers: sendableRequestHeaders(input.requestHeaders),
       // 模型请求失败后的重试次数（设置页那一格）：缺省不给，保住 `request_max_retries: 1` 的历史默认
       requestRetries: input.modelRetries,
+      // 候选级 Web Search 开关：显式 true 才让 hosted 工具进请求体，false / 未表态都关着
+      webSearch: input.webSearch,
     }),
     prompt: input.prompt,
     /**
@@ -1390,6 +1404,11 @@ export const codexProvider: AgentProvider & { runtimeHooks: CodexRuntimeHooks } 
      * 于是界面仍会提供这两格，读了本条就别再把「选了 persistent」当成「推理拉满」。
      */
     reasoningEfforts: [EFFORT_OFF, 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'],
+    /**
+     * hosted `web_search` 由厂商提供：候选开关打开时顶层 `web_search: 'cached'`，工具进请求体；
+     * 关闭时 `'disabled'`。网关是否兑现这件 hosted 工具由模型供应商支持决定。
+     */
+    webSearch: true,
   },
   run: (input: AgentRunInput): Promise<AgentRunResult> =>
     runTurn(input, {

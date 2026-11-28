@@ -857,6 +857,21 @@ describe('dsh 的 ask_user_question 挂载', () => {
       removeTreeWithRetry(home);
     }
   });
+
+  it('候选级 Web Search 开关落进 overlay：true / false 各自覆盖 tool-web.search', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'aieval-dsh-home-'));
+    try {
+      setAgentRuntimeForTesting({ sdkModule: { [DSH_PACKAGE_NAME]: createFakeDshSdk({ recorder: createRecorder(), events: [] }) } });
+
+      await dshProvider.run(createRunInput({ configHome: home, route: ROUTE, webSearch: true }));
+      expect(readFileSync(overlayPath(home), 'utf8')).toContain(['    search: true', '    fetch: true'].join('\n'));
+
+      await dshProvider.run(createRunInput({ configHome: home, route: ROUTE, webSearch: false }));
+      expect(readFileSync(overlayPath(home), 'utf8')).toContain(['    search: false', '    fetch: true'].join('\n'));
+    } finally {
+      removeTreeWithRetry(home);
+    }
+  });
 });
 
 /**
@@ -1015,6 +1030,29 @@ describe('buildDshRoutePatch', () => {
     expect(retryAt).toBeLessThan(modelsAt);
     // 0 = 不重试：同样照写，不许被 `||` 一类的兜底吞成厂商默认
     expect(buildDshRoutePatch({ ...base, retries: 0 })).toContain('          maxRetries: 0');
+  });
+
+  /**
+   * 候选级 Web Search：显式 true / false 输出一行**整份覆盖** `tool-web` 的 config。
+   *
+   * 为什么整份写回 `fetch` 与 `searchTimeoutMs`：dsh 的 patch 语义是按 id **替换整个 config**，
+   * 不是深合并。只写 `search` 会把 base 里已有的 `fetch: true` 与 60s 搜索预算一起改回厂商默认
+   * ——一次「关掉搜索」顺手改了 `web_fetch` 的行为，而两端都不报错。
+   * 未表态（评分 / 用例同步）必须**一行都不加**，保持 base 默认。
+   */
+  it('Web Search：显式 true/false 覆盖 tool-web（search + fetch + 预算）；未表态一行都不加', () => {
+    expect(buildDshRoutePatch(base)).not.toContain('- id: tool-web');
+
+    const on = buildDshRoutePatch({ ...base, webSearch: true });
+    expect(on).toContain(
+      ['- id: tool-web', '  config:', '    search: true', '    fetch: true', '    searchTimeoutMs: 60000'].join('\n'),
+    );
+    const off = buildDshRoutePatch({ ...base, webSearch: false });
+    expect(off).toContain(
+      ['- id: tool-web', '  config:', '    search: false', '    fetch: true', '    searchTimeoutMs: 60000'].join('\n'),
+    );
+    // 覆盖行必须在 `- insert:` 之前（顶层 `- id:` 只能改 / 禁既有行，不能塞进 insert）
+    expect(on.indexOf('- id: tool-web')).toBeLessThan(on.indexOf('- insert:'));
   });
 
   /**

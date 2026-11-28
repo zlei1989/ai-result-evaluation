@@ -38,7 +38,7 @@ Claude Code 的适配器由 `@anthropic-ai/claude-agent-sdk`（进程内 SDK，s
   ⚠️ **「这次没谈状态」与「谈了但认不出」必须分开**：`taskStepStatusOf` 的契约是「认不出一律 `'unknown'`」（它为「厂商给了一个我们不认识的串」而设）⇒ 把缺席的 `status` 直接喂给它得到的**永远**是 `'unknown'`、永远不是 `null`，而落值判据是 `status !== null` ⇒ 一次**只改 `owner` / `addBlockedBy`** 的调用会把那一行从 `inProgress` **打回 `unknown`**（面板上那条任务「做着做着变成未知」）。补丁账的合并（`patch.status ?? existing.status`）同病。故先判缺席、再翻译。
 - **收尾快照的字段回填与重发**：派发帧采到的 `subagent_type` 按 run 记账，收尾帧不带这一格时**沿用派发时的值**、不覆盖成 `null`——否则消费方按 `subagentId` 覆盖后那条子任务行会退回半截（`name` 与 `kind` 都要有这层兜底）。同一身份的快照再按「身份 + 整条快照」判重：**只挡逐字相同的重发**，带新事实（终态 / 用量）的补全照发。
 - **步数归属**：主会话只数主循环 `assistant.message.id`（`parent_tool_use_id` 非空直接返回 null 不计数），`num_turns` 只作兜底；侧链消息按**每会话自己的步号**编号（`roundTripOfSession`）——不能按父会话分步，否则子会话节点只有一行且读数漏进主会话。
-- **工具面**：`disallowedTools` 六项无条件（`CronCreate` / `CronDelete` / `CronList` / `ScheduleWakeup` / `PushNotification` / `DesignSync`）+ 非 Claude 模型（`modelId` 子串 `/claude/i` 不敏感）再追加 `WebSearch`；只禁工具不禁网络（`Bash` / `WebFetch` 照旧）。`CLAUDE_CODE_ENABLE_TODO_TOOLS=1` 常开补齐 `TaskCreate/TaskGet/TaskList/TaskUpdate`（真机读数：不开 21 项里没有 `Task*`、开了才有）。**没有「无条件七项」这回事**（早先那句登记与之矛盾，已删）：永远禁的就是那六项，`WebSearch` 随模型名分档。
+- **工具面**：`disallowedTools` 六项无条件（`CronCreate` / `CronDelete` / `CronList` / `ScheduleWakeup` / `PushNotification` / `DesignSync`）+ **候选级 Web Search 开关**：`webSearch: true` 时任何模型都不禁 `WebSearch`、`false` 时任何模型都加回；**未表态**（评分 / 用例同步）才按模型名分档——`modelId` 子串 `/claude/i` 不敏感，含 `claude` 放行、其余追加 `WebSearch`。只禁工具不禁网络（`Bash` / `WebFetch` 照旧）。`CLAUDE_CODE_ENABLE_TODO_TOOLS=1` 常开补齐 `TaskCreate/TaskGet/TaskList/TaskUpdate`（真机读数：不开 21 项里没有 `Task*`、开了才有）。**没有「无条件七项」这回事**：永远禁的就是那六项，`WebSearch` 随候选开关 / 模型名分档。
 
 ## wire 形态与事件
 

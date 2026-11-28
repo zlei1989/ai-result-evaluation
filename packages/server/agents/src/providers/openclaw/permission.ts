@@ -9,7 +9,8 @@
  *
  * 两条口径与 `permission.ts` 的总表同源：
  *   · `full`：保留编码面（read/ls/write/edit/apply_patch/exec/process）+ 派发 + ask_user + 目标；
- *   · `read-only`：只留读面 + 目标；写、执行、派发、ask_user、外部副作用全拒。
+ *     候选级 Web Search 打开时再从 deny 里移除 `web_search`（见 `openClawPermissionOptions`）；
+ *   · `read-only`：只留读面 + 目标；写、执行、派发、ask_user、外部副作用全拒（`web_search` 永远拒）。
  *
  * **工具面必须逐件裁决**：OpenClaw 默认 58 件工具（含 browser / message / automations / secrets /
  * memory / media），远多于另外四家。`toolDeny` 是显式名单，`index.test.ts` 会用「出站工具表 ==
@@ -128,7 +129,7 @@ export interface OpenClawPermissionOptions {
   expectedTools: readonly string[];
 }
 
-/** 权限档 → OpenClaw 落点（唯一真源） */
+/** 权限档 → OpenClaw 落点（唯一真源；默认关闭 Web Search，即既有行为） */
 export const OPENCLAW_PERMISSION_OPTIONS: Readonly<Record<AgentPermission, OpenClawPermissionOptions>> = {
   full: {
     sessionPermissionMode: 'full',
@@ -142,7 +143,32 @@ export const OPENCLAW_PERMISSION_OPTIONS: Readonly<Record<AgentPermission, OpenC
   },
 };
 
-/** 取一档；未识别的档由类型挡住，运行期只做一次断言 */
-export function openClawPermissionOptions(permission: AgentPermission): OpenClawPermissionOptions {
-  return OPENCLAW_PERMISSION_OPTIONS[permission];
+/** Web Search 工具名：deny 列表里的那一件，也是唯一会被候选开关移动的一件 */
+const OPENCLAW_WEB_SEARCH_TOOL = 'web_search';
+
+/**
+ * 取一档；`webSearch === true` 时**只在 full 档**把 `web_search` 从 deny 列表里移出去，
+ * 并把它加进 `expectedTools`（那份名单只给测试 / 排障看，不是发给厂商的字段）。
+ *
+ * 三条口径：
+ *   · **只认显式 true**：`false` / `undefined` 都保持既有 deny（候选默认关闭、
+ *     评分 / 用例同步不传这一格 ⇒ 行为逐字不变）；
+ *   · **只读档永远 deny**：评分阶段没有人盯着搜索结果的真实性，工具面不接触外部状态；
+ *   · **移除而非重排**：`toolDeny` 是显式名单，工具不在名单里就等于放行；重写一份完整名单
+ *     会在厂商新增工具时悄悄多给能力。
+ *
+ * 注意：工具进表 ≠ 搜得到。OpenClaw 的 managed `web_search` 还需要 host 配置
+ * `tools.web.search.provider`（本仓不配），未配时执行会失败——由列头提示「需要模型供应商支持」兜住。
+ */
+export function openClawPermissionOptions(
+  permission: AgentPermission,
+  webSearch?: boolean,
+): OpenClawPermissionOptions {
+  const base = OPENCLAW_PERMISSION_OPTIONS[permission];
+  if (webSearch !== true || permission !== 'full') return base;
+  return {
+    ...base,
+    toolDeny: base.toolDeny.filter((tool) => tool !== OPENCLAW_WEB_SEARCH_TOOL),
+    expectedTools: [...base.expectedTools, OPENCLAW_WEB_SEARCH_TOOL].sort(),
+  };
 }

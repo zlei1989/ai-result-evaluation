@@ -14,11 +14,14 @@
  * 驱动器：`testing/codex-injection-fixture.ts`（声明里的 `delivery.idle` 指向它）。
  */
 import { afterAll, describe, expect, it } from 'vitest';
+import { removeTreeWithRetry } from '../../testing/cleanup';
 import {
   cleanupCodexInjectionScenario,
   CODEX_INJECTION_SECOND_ANSWER,
   runCodexInjectionScenario,
+  runCodexWebSearchScenario,
   type CodexInjectionScenario,
+  type CodexWebSearchScenario,
 } from '../../testing/codex-injection-fixture';
 
 describe('真机：idle 档人工消息的投递（真 app-server + 脚本式上游）', () => {
@@ -60,5 +63,20 @@ describe('真机：idle 档人工消息的投递（真 app-server + 脚本式上
     expect(control.sentinelInOutbound, '不挂注入面时哨兵不该出现在任何出站请求体里').toBe(0);
     expect(control.deliveredIds, '不挂注入面时不该有交付登记').toEqual([]);
     expect(control.finalText ?? '', '对照臂的答复只能是首轮那一句').toContain('CODEX_INJECTION_FIRST_ANSWER');
+  }, 300_000);
+});
+
+describe('真机：Web Search 工具表（真 app-server + 脚本式上游）', () => {
+  it('Web Search 打开 ⇒ 出站工具表里出现 hosted `web_search`', async () => {
+    // 判据必须是**厂商出站请求体**的工具表——适配器配置里写了 `web_search: 'cached'`
+    // 只证明我们发了什么，不证明厂商真的把它带上了。
+    const webSearchScenario: CodexWebSearchScenario = await runCodexWebSearchScenario();
+    try {
+      expect(webSearchScenario.webSearchOn.outboundToolTypes, '出站工具表必须含 web_search').toEqual(
+        expect.arrayContaining([expect.stringContaining('web_search')]),
+      );
+    } finally {
+      removeTreeWithRetry(webSearchScenario.root);
+    }
   }, 300_000);
 });

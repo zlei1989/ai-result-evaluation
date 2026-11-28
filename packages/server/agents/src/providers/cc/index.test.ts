@@ -135,29 +135,38 @@ describe('claudeCodeProvider', () => {
     expect(pinned?.ANTHROPIC_API_KEY).toBe(recorder.env?.ANTHROPIC_API_KEY);
   });
 
-  it('WebSearch 随模型名分档：modelId 含 claude 放行、其余模型禁用（大小写不敏感，子串判定）', async () => {
-    // 为什么这一格要单独钉两端：它是名单里**唯一随模型变**的一项，而写坏的方式恰好是最静默的两种——
-    //   · 判据写成 `modelId === 'claude'` / 只匹配小写前缀 ⇒ 网关侧的 `anthropic/claude-sonnet-4-6`
+  it('WebSearch 三态：未表态按模型名分档；显式 true 任何模型都放行；显式 false 任何模型都禁用', async () => {
+    // 为什么这一格要单独钉三态：它是名单里**唯一随候选开关 / 模型变**的一项，而写坏的方式恰好是最静默的几种——
+    //   · 未表态的判据写成 `modelId === 'claude'` / 只匹配小写前缀 ⇒ 网关侧的 `anthropic/claude-sonnet-4-6`
     //     被当成「非 Claude 模型」，WebSearch 白禁；
-    //   · 判据反过来（`!includes`）⇒ 第三方模型拿到网关不实现的工具（网关对这类命名空间
-    //     工具回 400），候选会以工具报错收场，而界面上只看到「模型报错」。
-    const cases: Array<{ modelId: string; webSearchBanned: boolean }> = [
-      { modelId: 'claude-sonnet-4-6', webSearchBanned: false },
-      { modelId: 'anthropic/Claude-4.5', webSearchBanned: false }, // 大小写 + 网关前缀两种写法
-      { modelId: 'jd/GLM-5.3', webSearchBanned: true },
-      { modelId: 'JoyAI-Code-1.6', webSearchBanned: true },
+    //   · 未表态的判据反过来（`!includes`）⇒ 第三方模型拿到网关不实现的工具（网关对这类命名空间
+    //     工具回 400），候选会以工具报错收场，而界面上只看到「模型报错」；
+    //   · 显式 false 没真的加回禁用名单 ⇒ 用户关掉搜索后工具仍在（「关闭必须隐藏」直接失守）；
+    //   · 显式 true 仍按模型名分档 ⇒ 用户打开后被静默禁掉。
+    const cases: Array<{ modelId: string; webSearch?: boolean; webSearchBanned: boolean; label: string }> = [
+      { modelId: 'claude-sonnet-4-6', webSearchBanned: false, label: '未表态 + Claude' },
+      { modelId: 'anthropic/Claude-4.5', webSearchBanned: false, label: '未表态 + 网关前缀大写' },
+      { modelId: 'jd/GLM-5.3', webSearchBanned: true, label: '未表态 + 非 Claude' },
+      { modelId: 'JoyAI-Code-1.6', webSearchBanned: true, label: '未表态 + 非 Claude（别名）' },
+      { modelId: 'jd/GLM-5.3', webSearch: true, webSearchBanned: false, label: '显式 true + 非 Claude' },
+      { modelId: 'claude-sonnet-4-6', webSearch: true, webSearchBanned: false, label: '显式 true + Claude' },
+      { modelId: 'claude-sonnet-4-6', webSearch: false, webSearchBanned: true, label: '显式 false + Claude' },
+      { modelId: 'jd/GLM-5.3', webSearch: false, webSearchBanned: true, label: '显式 false + 非 Claude' },
     ];
-    for (const { modelId, webSearchBanned } of cases) {
+    for (const { modelId, webSearch, webSearchBanned, label } of cases) {
       const recorder = createRecorder();
       setAgentRuntimeForTesting({
         sdkModule: { [CLAUDE_PACKAGE_NAME]: createFakeClaudeSdk({ recorder, events: [] }) },
       });
       await claudeCodeProvider.run(
-        createRunInput({ route: { protocolType: 'anthropic', baseUrl: 'https://gw.example.com/anthropic', apiKey: 'sk-x', modelId } }),
+        createRunInput({
+          ...(webSearch === undefined ? {} : { webSearch }),
+          route: { protocolType: 'anthropic', baseUrl: 'https://gw.example.com/anthropic', apiKey: 'sk-x', modelId },
+        }),
       );
       const banned = recorder.options?.disallowedTools as string[] | undefined;
-      expect(banned?.includes('WebSearch'), `${modelId} 的 WebSearch 禁用状态`).toBe(webSearchBanned);
-      // 其余六项与模型无关：任何模型都不许放行（判据错成「整体反转」时这条先红）
+      expect(banned?.includes('WebSearch'), `${label} 的 WebSearch 禁用状态`).toBe(webSearchBanned);
+      // 其余六项与模型 / 开关无关：任何模型都不许放行（判据错成「整体反转」时这条先红）
       expect(banned).toEqual(expect.arrayContaining(['CronCreate', 'ScheduleWakeup', 'PushNotification', 'DesignSync']));
     }
   });
