@@ -10,7 +10,7 @@
 - [Codex 适配 FAQ](/faq/codex): Codex（`@openai/codex` CLI / `codex app-server`）在**真实运行环境**里踩过的坑。
 - [DeepSeek Harness 适配 FAQ](/faq/deepseek-harness): DeepSeek Harness（`@deepseek-ai/dsh-sdk-client`）在**真实运行环境**里踩过的坑。
 - [故障索引](/faq/): 五家厂商适配 FAQ 的现象条目索引：标题照抄报错原文（含报错码与英文原句），排障时拿报错原文在本页一搜即命中，锚点直达对应 FAQ 的方案层条目。
-- [OpenClaw 适配 FAQ](/faq/openclaw): OpenClaw（宿主 `openclaw@2026.11.2` Gateway，wire v4）在**真实运行环境**里踩过的坑。
+- [OpenClaw 适配 FAQ](/faq/openclaw): OpenClaw（宿主 `openclaw >=2026.9.4` Gateway，wire v4）在**真实运行环境**里踩过的坑。
 - [Pi Coding Agent FAQ](/faq/pi): pi（`@earendil-works/pi-coding-agent`）在**真实运行环境**里踩过的坑。
 - [提问与应答](/features/ask-user-answer): 评测跑起来之后，**模型会问人**：cc / codex / dsh 走厂商自带的提问工具，pi 走我们注册的宿主工具。
 - [候选执行与日志](/features/candidate-execution): 一个候选从发起到落终态的全部执行事实，以及人在哪里看到这些事实。
@@ -34,10 +34,10 @@
 - [Claude Code 接入](/protocols/cc): Claude Code 的适配器由 `@anthropic-ai/claude-agent-sdk`（进程内 SDK，spawn 原生 CLI 二进制）驱动：`…。
 - [Codex 接入](/protocols/codex): Codex 的适配器完全由 `codex app-server` 驱动与取数（JSON-RPC over stdio），厂商包是 `@openai/codex`…。
 - [四家横向对比](/protocols/comparison): cc / codex / dsh / pi 四家厂商智能体的逐项对照。
-- [DeepSeek Harness 接入](/protocols/dsh): DSH（`@deepseek-ai/dsh-sdk-client`，`0.2.1-alpha.3`——该包从未发过非预发布版本，「稳定版」即 tag 线上最新的…。
+- [DeepSeek Harness 接入](/protocols/dsh): DSH（`@deepseek-ai/dsh-sdk-client`，`0.2.2-rc.5`——该包从未发过非预发布版本，「稳定版」即 tag 线上最新的那一个…。
 - [事件流](/protocols/event-stream): 每个候选的 `events.jsonl` 是**执行的唯一真相源**：追加写、按 `seq` 去重续订、可回放；`messages.jsonl` 是与之**并行…。
 - [消息规范](/protocols/message-spec): 把 cc / codex / dsh / pi 四家的消息、条目、块归一成 `AgentMessage` ＋ `ContentBlock` ＋ `Subagen…。
-- [OpenClaw 接入](/protocols/openclaw): OpenClaw（`openclaw@2026.11.2`）是**网关型**智能体：一行一次 `openclaw gateway` 进程，通过 WebSocke…。
+- [OpenClaw 接入](/protocols/openclaw): OpenClaw（宿主 CLI，`>=2026.9.4`，wire v4）是**网关型**智能体：一行一次 `openclaw gateway` 进程，通过 W…。
 - [Pi Coding Agent 接入](/protocols/pi): pi（`@earendil-works/pi-coding-agent`，配套 `@earendil-works/pi-ai`）是第四家厂商智能体，**进程内 …。
 - [进程生命周期](/protocols/process-lifecycle): 厂商智能体进程从 spawn 到整棵回收的完整口径：一次运行的进程树怎么起、怎么停、怎么保证不留孤儿。
 - [Provider 抽象与 run 入口](/protocols/provider-run): `@aieval/agents` 的对外面只有一张 provider 注册表：`getProvider(kind).run(input)` 是调智能体的**唯一…。

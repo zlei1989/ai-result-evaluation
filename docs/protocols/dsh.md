@@ -2,7 +2,7 @@
 
 ## 定位
 
-DSH（`@deepseek-ai/dsh-sdk-client`，`0.2.1-alpha.3`——该包从未发过非预发布版本，「稳定版」即 tag 线上最新的那一个预发布；三个 sdk 包的 `latest` 指的是远古的 `0.0.1-rc.*`，照它核版本会得出相反结论）是四家里两个「双协议一家」之一（另一个是 pi）：`protocolTypes: ['openai', 'anthropic']`，两条 wire 统一走 pi-ai 路由。适配器 = 路由注入（overlay patch）+ 通知投影（`session.event`）+ 关闭式释放（SDK 无 wire-level cancel）。续接走官方 wire 的 `session/resume`，见《注入与续接》。
+DSH（`@deepseek-ai/dsh-sdk-client`，`0.2.2-rc.5`——该包从未发过非预发布版本，「稳定版」即 tag 线上最新的那一个预发布；三个 sdk 包的 `latest` 指的是远古的 `0.0.1-rc.*`，照它核版本会得出相反结论）是四家里两个「双协议一家」之一（另一个是 pi）：`protocolTypes: ['openai', 'anthropic']`，两条 wire 统一走 pi-ai 路由。适配器 = 路由注入（overlay patch）+ 通知投影（`session.event`）+ 关闭式释放（SDK 无 wire-level cancel）。续接走官方 wire 的 `session/resume`，见《注入与续接》。
 
 ## 形态与交互
 
@@ -29,7 +29,7 @@ DSH（`@deepseek-ai/dsh-sdk-client`，`0.2.1-alpha.3`——该包从未发过非
 - **订阅先于提示词**：唯一事件通道是客户端订阅，`run()` 在下一次 idle 才落定；顺序错了丢开头那批事件（含 turn/start）⇒ 订阅由流自己建立，`start()` 不碰。
 - **冷启动握手预算 60s**：SDK 默认 10s 不够（每个候选全新 configHome ⇒ 每次都冷启动，dsh 要解析整棵插件树才回 initialize；真机：空闲 4–7s 侥幸过、带负载两次超时，报错原文 `AGENT_FAILED  initialize timed out after 10000ms waiting for dsh profile "sdk"`）⇒ 显式 `DSH_INITIALIZE_TIMEOUT_MS = 60_000`。这类缺陷只有走真适配器的端到端能发现。
 - **overlay 写入时序**：必须在 `new DeepSeekHarness(...)` 之前写好（dsh boot 时读装配清单；写晚了「run 结束后文件在」的用例照样绿而生产路由不存在）。
-- **同源同算**（D7）：patch 里 `provider` / `model` / `reasoningEfforts` 与交给 harness 的三个值必须同源，dsh 的 `initialize` 会 `resolveCallConfig` 二次校验，漂移报 `UNKNOWN_MODEL` / `UNSUPPORTED_REASONING_EFFORT` / `no adapter registered for provider "…"`。路由键 `aieval-route` 不与安装态 pi-ai（`dsh-llm-pi-ai@0.2.1-alpha.3` 声明 `^1.1.0`）的 catalog 键撞车 ⇒ 走手声明路径；404 重试走 harness 的 `llm/retry`（实测 ×5），pi-ai 自己 `maxRetries: 0`，不会双重重试。
+- **同源同算**（D7）：patch 里 `provider` / `model` / `reasoningEfforts` 与交给 harness 的三个值必须同源，dsh 的 `initialize` 会 `resolveCallConfig` 二次校验，漂移报 `UNKNOWN_MODEL` / `UNSUPPORTED_REASONING_EFFORT` / `no adapter registered for provider "…"`。路由键 `aieval-route` 不与安装态 pi-ai（`dsh-llm-pi-ai@0.2.2-rc.5` 声明 `^1.1.0`）的 catalog 键撞车 ⇒ 走手声明路径；404 重试走 harness 的 `llm/retry`（实测 ×5），pi-ai 自己 `maxRetries: 0`，不会双重重试。
 - **skills 接法**（SDK 客户端零 skill API，但运行时默认全开——「给 dsh 加 skill」= 让运行时看见文件，落在配置层）：本仓取**加法 A**——把清单整目录复制进 `<DSH_HOME>/skills/<名称>/SKILL.md`（= 候选配置目录的 `skills/`，与每个候选 `.agenthome` 隔离天然同构）；另外两条不用的加法是 **B** overlay 里 `skill-filesystem` 的 `customSkillDirs` + `includeDefaultRoots: false`（真隔离，⚠️ patch 替换整格 config 不深合并，要用的键必须全量重述）与 **C** 项目根 `.dsh/skills/` / `.agents/skills/` 自动发现（rank 100/200——静默口径差异，与 claude 的 `.claude/skills/` 问题同源同形）。
   - **skill 根表 rank**：100 project-dsh / 200 project-agents / 300 custom / 400 user-dsh / 500 user-agents / 600 bundled，rank 小者先赢同名，第一层扫描不递归 ⇒ 我们的落点是 **rank 400**，被测仓库自带的那两条（100/200）**压过**我们。
   - **时序：物化必须在 `new DeepSeekHarness(...)` 之前**——那是 boot 点，技能目录在那一刻进装配清单。写晚了这个候选照样「跑完」，但**没有任何 skill、也没有任何报错**（日志里连线索都没有），所以守卫必须在**构造那一刻**取快照，「run 结束后文件在盘」的用例对这条改动没有区分力。
@@ -72,12 +72,12 @@ DSH（`@deepseek-ai/dsh-sdk-client`，`0.2.1-alpha.3`——该包从未发过非
 | 撤回 | 按同一个 `messageId` 经插件 `inbox.remove`。它的返回值**只有 `boolean`**（「还在不在待处理队列里」），分不开「已被模型吃掉」与「id 不对」⇒ 身份是我们铸的，故 `false` 读作**已被消费**（竞态里厂商赢了），等不到回执（5 秒）读作**说不出为什么** |
 | 续接 | 官方 wire 的 **`session/resume`**（adopt 必须在该 id 的第一条 `prompt` 之前，见下），顺序是 `initialize → session/resume{sessionId} → session/prompt` |
 
-**续接走官方 wire**：`session/resume` 自 `@deepseek-ai/dsh-sdk-jsonrpc-server@0.2.1-alpha.3` 起是官方 wire 方法，**本仓 pin 的就是那一版** ⇒ 留在 SDK stdio 形状上，因此**保住中途注入**、零自研。装到更旧的客户端时适配器如实抛错（不许静默开一条新会话）。另外两条**不用**的路各要放弃点什么：
+**续接走官方 wire**：`session/resume` 自 `@deepseek-ai/dsh-sdk-jsonrpc-server@0.2.1-alpha.3` 起是官方 wire 方法，**本仓 pin 的 `0.2.2-rc.5` 里它在** ⇒ 留在 SDK stdio 形状上，因此**保住中途注入**、零自研。装到更旧的客户端时适配器如实抛错（不许静默开一条新会话）。另外两条**不用**的路各要放弃点什么：
 
 - **自写插件整行替换 `sdk-jsonrpc-server`**（只覆写 `createSession`：先 `agents.resume`，仅在 `SessionPersistenceNotFoundError` 时回落 `super`）——代价是把厂商那约 300 行接过来维护。**不能做装饰器**：Cordis 服务能替换、不能包装（同名再 provide 被运行时硬拦），且 server 是插件 `apply()` 里的局部量、决策键是私有 `sessions` Map、transport handler 单槽 ⇒ 只能整行替换；
 - **换 `dsh --profile headless --session-id <id>` 形状**——**丢失中途注入**（它一次只接一条 task）。这是那条路线的代价，不是 dsh 的普遍属性。
 
-**版本事实的两处**：三个 sdk 包（`-sdk-client` / `-sdk-jsonrpc-server` / `-sdk-protocol`）的 `latest` 指的是远古的 `0.0.1-rc.*`，`0.2.0-rc.2` 曾是它们的 **`next`**，`0.2.1-alpha.3` 是 **`alpha`**（只有 `@deepseek-ai/dsh` 本体的 `latest` 才是 `0.2.0-rc.2`）⇒ 照 `latest` 去核「有没有新版本」会得出相反结论。**官方是「加一条方法」，没有把 `session/prompt` 改成 create-or-adopt** ⇒ 已存在的 id 不走 resume 直接 `session/prompt` 一律回 `already exists`，从未存在的 id 回 `not found`（不是静默新建空会话）。
+**版本事实的两处**：三个 sdk 包（`-sdk-client` / `-sdk-jsonrpc-server` / `-sdk-protocol`）的 `latest` 指的是远古的 `0.0.1-rc.*`，`0.2.2-rc.5` 是它们的 **`next`**（本仓 pin 的就是它）、`0.2.3-alpha.4` 是 **`alpha`**（`@deepseek-ai/dsh` 本体的 `latest` 与 `next` 都是 `0.2.2-rc.5`）⇒ 照 `latest` 去核「有没有新版本」会得出相反结论。**官方是「加一条方法」，没有把 `session/prompt` 改成 create-or-adopt** ⇒ 已存在的 id 不走 resume 直接 `session/prompt` 一律回 `already exists`，从未存在的 id 回 `not found`（不是静默新建空会话）。
 
 四条接续接线要知道的边界：
 

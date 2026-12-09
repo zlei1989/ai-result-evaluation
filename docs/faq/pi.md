@@ -327,3 +327,40 @@ pi 本次调用失败（127.0.0.1:53885）：厂商原文「500 {"type":"error",
 **根因**：pi 的自动重试是「先失败一帧、再重试」：`message_end(stopReason:'error')` → `agent_end(willRetry:true)` → `auto_retry_start` → 成功消息。适配器原来在 `message_end` 上就把 `readAssistantFailure` 的结果交给骨架，而骨架的 `failure` 是「最后写入者赢且**不会被清除**」⇒ 第一次 500 的归因一直留到收尾，重试成功也盖不回来。`agent_end` 当时走未识别兜底（只落原始日志），`willRetry` 这一格没人读。
 
 **解决方案**：`packages/server/agents/src/providers/pi/events.ts` 改成两拍——`message_end` 把归因暂存进 `PiRunState.pendingFailure`（投影出口恒 `null`）；`agent_end` 按 `willRetry` 分流（`true` ⇒ 丢掉暂存，`false` ⇒ 交出）；`auto_retry_start` 清暂存并落一条「厂商自动重试第 N/M 次，X s 后重发」的活动行；`agent_settled` 兜底交出；成功收尾的助手消息清空暂存。判据：`events.test.ts` 的「失败会被厂商重试 ⇒ 不判失败」「重试用尽 ⇒ 失败照常交出」，真机判据 `model-retries-live.test.ts` 的 pi 那一条（前两次 500 + `modelRetries: 2` ⇒ 恰好 3 条请求且 `ok: true`）。变异验证：把 `message_end` 改回当场交 `failure`，events 那两条与真机那条同时见红。
+
+---
+
+## `expected 'session-file' to be 'wire'` 与 `子任务一条逐字增量都没有——wire 的 message_update 那一支没进缓冲`（升到 `pi 1.8.0` 后子任务正文整行退回补录通道，时序随机）
+
+**日期**：2026-12-08
+
+**现象**：一致性套件的两条子任务正文守卫**随机**红（同一条用例连跑四次，两次绿两次红），红的时候产物里该身份只有一条消息、来源是补录：
+
+```text
+AssertionError: 子任务正文必须标流式来源 wire（wire 不可用才退 session-file 补录）: expected 'session-file' to be 'wire'
+AssertionError: 子任务一条逐字增量都没有——wire 的 message_update 那一支没进缓冲: expected 0 to be greater than 0
+```
+
+同一台机上把 `subagent-wire.ts` 的轮询打点打开，红的那些运行是这样的序列（节拍 20 ms）：
+
+```text
+[DBG] started 32f63dd4-e60a-404
+[DBG] poll-miss 32f63dd4-e60a-404 settled= false   ← ×7（140 ms）
+[DBG] settled 32f63dd4-e60a-404 sub= false entry= true
+```
+
+`entry=true` 说明扩展确实 claim 了 manager 注册表（不是「快照落空」那一档），`sub=false` 说明**一直没订上**。
+
+**根因**：机制层是**两个时钟的相对大小变了**，落点在 `subagent-wire.ts` 的 `pollForSession`。
+
+1. 子会话句柄 `record.session` 由扩展的 `onSessionCreated` 挂上，而它要等厂商把子会话装配完（jiti 无模块缓存、每次全量编译，本机量到 **≈140 ms**）——`started` 到 `session` 可读之间是一段真实窗口；
+2. `subagents:settled` 可能先到：`pollForSession` 的 `attempt` 开头就是 `if (disposed || settled.has(agentId) || …) return`，**一旦 settled 就永久放弃**，而带着 `started` 一起到的 20 ms 节拍正好卡在那 140 ms 的两侧。
+   `pi 1.3.0` 上同一条链路的窗口宽得多（子会话与主会话同批装配），所以此前稳定绿；`1.8.0` 把子会话初始化拉长之后，这个竞态从「量不到」变成「一半」。
+
+**测试环境 ≠ 运行环境**：触发条件是**模型往返比子会话初始化更快**——conformance 的假网关是瞬时回帧（<10 ms），真模型每条往返是秒级 ⇒ 真机上 wire 必然抢在子会话产流之前接上，这一档只会在夹具里常态出现。**不许**把它读成「线上一半的子任务退化成补录」；反过来也不许把测试调绿了就当产品侧这条时序不存在（现时边界在下面第 3 条）。
+
+**解决方案**：三处，第一处是本次闭合的那一处。
+
+1. **夹具还原真机的时延**（`packages/server/agents/src/testing/pi-conformance-fixture.ts`）：`PiGatewayOptions` 新增 `delayBeforeFramesByRequestMs`（按请求序号延迟回帧，缺省 0 不影响别的用例），子任务场景给 `[0, 300, 0]` —— 只让**子会话那一轮**慢下来，wire 就有时间在它产流之前订上。判据：该文件连跑 5 次全绿（改之前 4 次里 2 次红）。
+2. **不要靠缩短轮询节拍硬扛**：`PI_SUBAGENT_WIRE_POLL_MS` 是导出常量、有独立用例钉值，节拍一变「订阅密度」与「放弃窗口」两个行为面同时漂移；20 ms 相对 140 ms 的初始化本来也不是这个数量级能解决的。
+3. **产品侧的现时边界（未闭合，如实登记）**：若真机上出现「子会话在订阅建立之前就跑完」（模型比装配还快，或机器负载让 jiti 编译涨到秒级），本次运行仍会**静默退回转写补录通道**——`source: 'session-file'`、带补录角标、没有逐字增量，结论与子任务行一个字都不受影响。要收敛它得让「收场那一刻再试一次 `getRecord`」成为正式路径（`onSettled` 里补一次 `pollForSession`，此前的 `backfillHistory` 能把已完成的正文补进缓冲），但那需要先证明它不会让已收场身份挂 60 s 轮询。

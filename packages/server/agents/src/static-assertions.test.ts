@@ -174,21 +174,28 @@ function staticallyImports(text: string, packageName: string): boolean {
 }
 
 /**
- * 允许出现 `readdirSync` 的**唯一一处例外**（读 claude 的子智能体会话文件）。
+ * 允许出现 `readdirSync` 的**两处例外**，都只扫**运行期数据目录**，与「打包后扫不到模块」这条
+ * A3 无关：
+ *   · `providers/cc/subagent-usage.ts` 读 claude 的子智能体会话文件
+ *     （`<configHome>/projects/<项目目录>/<sessionId>/subagents/`）：项目目录名是 CLI 自己按 cwd 拼的，
+ *     本仓明确**不重算那条规则**（算错会静默读到空目录，见 `readClaudeSubagentUsage` 的注释）
+ *     ⇒ 列举是唯一诚实的取数方式；
+ *   · `providers/openclaw/binary.ts` 发现宿主受管安装
+ *     （`~/.openclaw/runtime/openclaw-*`）：版本目录名由用户的安装产物决定，本仓既不能静态枚举
+ *     也不该猜，只能列举后用每格 `--version` 自报的版本判定。
  *
  * 为什么这一条要写成一张**有界的表**、而不是让下面那条断言悄悄放过它：那条断言的判据是**标识符**
- * （`/\breaddir(Sync)?\s*\(/`），它守的是 A3 —— 「打包后扫不到模块」⇒ 本包的**注册表**必须是显式静态注册。
- * 而 `providers/cc/subagent-usage.ts` 扫的不是代码目录，是**运行期数据目录**
- * （`<configHome>/projects/<项目目录>/<sessionId>/subagents/`）：项目目录名是 CLI 自己按 cwd 拼的，
- * 本仓明确**不重算那条规则**（算错会静默读到空目录，见 `readClaudeSubagentUsage` 的注释）
- * ⇒ 列举是唯一诚实的取数方式，而它与「打包」无关。
+ * （`/\breaddir(Sync)?\s*\(/`），它守的是 A3 —— 本包的**注册表**必须是显式静态注册。
  *
- * 表**不许变长**：每加一项都要先在这里写清「它与 A3 无关」的理由；配套的用例还要求这张表**逐字**
- * 等于下面那一个元素（改路径、加第二项都会红），且表里每一项都真的在扫盘（留下死条目等于悄悄撑大豁免面）。
+ * 表**不许悄悄变长**：每加一项都要先在这里写清「它与 A3 无关」的理由；配套的用例还要求这张表**逐字**
+ * 等于下面列出的路径（改路径、加第三项都会红），且表里每一项都真的在扫盘（留下死条目等于悄悄撑大豁免面）。
  * 豁免只按**逐项路径**匹配（不做目录前缀匹配）⇒ **其余文件的覆盖一字不减**：任何一个别的文件出现
  * `readdir` / `readdirSync` 照样被下面那条断言点名。
  */
-const READDIR_ALLOWED: readonly string[] = ['providers/cc/subagent-usage.ts'];
+const READDIR_ALLOWED: readonly string[] = [
+  'providers/cc/subagent-usage.ts',
+  'providers/openclaw/binary.ts',
+];
 
 describe('源码级不变量', () => {
   it('源码里不出现任何写入宿主环境的写法（不变量 2）', () => {
@@ -439,8 +446,8 @@ describe('源码级不变量', () => {
     // 扫描面**复用**上面的 `sourceFiles()`（含它的 `*.test.ts` 排除）：`sourceFiles()` 自己就用
     // `readdirSync(..., { recursive: true })`，与本断言要禁的模式同形，全靠那个过滤器才不自我违规
     // ——`static-assertions.test.ts` 是本包唯一允许出现 `readdirSync` 的文件（本包的口径）。
-    // `READDIR_ALLOWED` 是**第二类**例外，今天只有一项，理由与「表不许变长」见它的注释；
-    // 它由下面那条「有界且无死条目」的用例看管。豁免按逐项路径匹配，别的文件一个字都不放过。
+    // `READDIR_ALLOWED` 是**第二类**例外，今天有两项（都是运行期数据目录），理由与「表不许悄悄变长」
+    // 见它的注释；它由下面那条「有界且无死条目」的用例看管。豁免按逐项路径匹配，别的文件一个字都不放过。
     const offenders: string[] = [];
     for (const file of sourceFiles()) {
       if (READDIR_ALLOWED.includes(file)) continue;
@@ -450,12 +457,15 @@ describe('源码级不变量', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('扫盘例外表有界且无死条目：逐字等于那一个元素，且它真的在扫盘', () => {
+  it('扫盘例外表有界且无死条目：逐字等于那两项，且每一项真的在扫盘', () => {
     // 为什么要单独一条：上面那条断言对 `READDIR_ALLOWED` 本身**不设防**（往表里加一项就多豁免一个文件），
     // 而豁免面正是「注册表必须静态注册」这条不变量的缺口。三半合起来才说得清缺口有多大：
-    //   · 表**逐字**等于那一个元素 —— 加第二项、换路径都必须回来改这条断言，评审一定看得见；
+    //   · 表**逐字**等于下面那两项 —— 加第三项、换路径都必须回来改这条断言，评审一定看得见；
     //   · 表里每一项都真的命中那个正则 —— 留一个不再扫盘的条目，等于豁免面在没人察觉时变宽。
-    expect(READDIR_ALLOWED).toEqual(['providers/cc/subagent-usage.ts']);
+    expect(READDIR_ALLOWED).toEqual([
+      'providers/cc/subagent-usage.ts',
+      'providers/openclaw/binary.ts',
+    ]);
     for (const file of READDIR_ALLOWED) {
       const text = readFileSync(join(import.meta.dirname, file), 'utf8');
       expect(/\breaddir(Sync)?\s*\(/.test(text), `${file} 已不再扫盘，应从例外表里删掉`).toBe(true);

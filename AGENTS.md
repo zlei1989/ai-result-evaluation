@@ -23,7 +23,7 @@
 | Claude Code（`@anthropic-ai/claude-agent-sdk`） | `docs/faq/claude-code.md` |
 | DeepSeek Harness（`@deepseek-ai/dsh-sdk-client`） | `docs/faq/deepseek-harness.md` |
 | Pi Coding Agent（`@earendil-works/pi-coding-agent`） | `docs/faq/pi.md` |
-| OpenClaw（宿主 `openclaw@2026.11.2` Gateway，RPC v4） | `docs/faq/openclaw.md` |
+| OpenClaw（宿主 `openclaw >=2026.9.4` Gateway，RPC v4） | `docs/faq/openclaw.md` |
 
 每条四格，**缺一不可**：
 

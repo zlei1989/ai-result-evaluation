@@ -106,6 +106,9 @@
 - [续接段的往返号又从 1 起（与上一段撞号），而厂商会话日志里明明有 `step/start`](/faq/deepseek-harness#续接段的往返号又从-1-起-与上一段撞号-而厂商会话日志里明明有-step-start)
 - [同一条消息里同一段正文画两次（块位次错开：快照侧数「已产出的块」、旁路增量侧数「见过的块」）](/faq/deepseek-harness#同一条消息里同一段正文画两次-块位次错开-快照侧数「已产出的块」、旁路增量侧数「见过的块」)
 
+- [`{"kind":"runtime-context","form":"snapshot","sections":[{"name":"working-directory:current"…` 与 `{"kind":"time-context"…` 两条 `user/message` 落进「原始输出」面板（`0.2.3-alpha.4` 那条预发布线每次运行多两条事件）](/faq/deepseek-harness#kind-runtime-context-form-snapshot-sections-name-working-directory-current-与-kind-time-context-两条-user-message-落进「原始输出」面板-0-2-3-alpha-4-那条预发布线每次运行多两条事件)
+- [`expect(awkward.diskDirs).toContain(awkward.ours)` 失败：磁盘目录名是 `--private-var-folders-…--`，我们推的是 `--var-folders-…--`（`0.2.3-alpha.4` 按 realpath 落盘、`0.2.2-rc.5` 按词法 resolve 落盘）](/faq/deepseek-harness#expect-awkward-diskdirs-tocontain-awkward-ours-失败-磁盘目录名是-private-var-folders-我们推的是-var-folders-0-2-3-alpha-4-按-realpath-落盘、0-2-2-rc-5-按词法-resolve-落盘)
+
 ### Pi Coding Agent
 
 - [`mcp__<服务器>__<工具>` 握手成功却不在出站请求的 `tools` 里（SDK 注释原文：`MCP tools kept registered without being named stay inactive`）](/faq/pi#mcp-服务器-工具-握手成功却不在出站请求的-tools-里-sdk-注释原文-mcp-tools-kept-registered-without-being-named-stay-inactive)
@@ -128,6 +131,8 @@
 - [`expected 'session-file' to be 'wire'` + `子任务一条逐字增量都没有`（满载时 red、空载时 green 的假红）](/faq/pi#expected-session-file-to-be-wire-子任务一条逐字增量都没有-满载时-red、空载时-green-的假红)
 - [`pi 本次调用失败（…）：厂商原文「500 {"type":"error","error":{"type":"api_error","message":"服务维护中"}}」`（网关第三条请求已经成功，这一行仍按失败落盘）](/faq/pi#pi-本次调用失败-厂商原文「500-type-error-error-type-api-error-message-服务维护中-」-网关第三条请求已经成功-这一行仍按失败落盘)
 
+- [`expected 'session-file' to be 'wire'` 与 `子任务一条逐字增量都没有——wire 的 message_update 那一支没进缓冲`（升到 `pi 1.8.0` 后子任务正文整行退回补录通道，时序随机）](/faq/pi#expected-session-file-to-be-wire-与-子任务一条逐字增量都没有——wire-的-message-update-那一支没进缓冲-升到-pi-1-8-0-后子任务正文整行退回补录通道-时序随机)
+
 ### OpenClaw
 
 - [AGENT_LOAD_FAILED：找不到 openclaw 可执行文件（spawnSync openclaw ENOENT）](/faq/openclaw#agent-load-failed-找不到-openclaw-可执行文件-spawnsync-openclaw-enoent)
@@ -136,7 +141,8 @@
 - [OpenClaw config is invalid：models.providers.aieval: Unrecognized key: "name" / tools.exec.mode: mode cannot be combined with security or ask in the same exec object](/faq/openclaw#openclaw-config-is-invalid-models-providers-aieval-unrecognized-key-name-tools-exec-mode-mode-cannot-be-combined-with-security-or-ask-in-the-same-exec-object)
 - [Runtime "openclaw" is not available for aieval/m1. Refresh the model catalog and choose again.](/faq/openclaw#runtime-openclaw-is-not-available-for-aieval-m1-refresh-the-model-catalog-and-choose-again)
 - [Agent main has not completed startup inspection and preparation. Inspection and writable admission continue after the Gateway listener binds.](/faq/openclaw#agent-main-has-not-completed-startup-inspection-and-preparation-inspection-and-writable-admission-continue-after-the-gateway-listener-binds)
-- [AGENT_LOAD_FAILED：OpenClaw 版本不受支持：本适配器验过的是 2026.11.2，本机是 2026.7.1](/faq/openclaw#agent-load-failed-openclaw-版本不受支持-本适配器验过的是-2026-11-2-本机是-2026-7-1)
+- [Error: Cannot find module '/Users/zhanglei1120/.openclaw/runtime/openclaw-2026.11.2/node_modules/openclaw/openclaw.mjs'](/faq/openclaw#error-cannot-find-module-users-zhanglei1120-openclaw-runtime-openclaw-2026-11-2-node-modules-openclaw-openclaw-mjs)
+- [AGENT_LOAD_FAILED：OpenClaw 版本低于适配器下限 2026.9.4（本机 2026.7.1）](/faq/openclaw#agent-load-failed-openclaw-版本低于适配器下限-2026-9-4-本机-2026-7-1)
 - [AGENT_MCP_UNAVAILABLE：MCP「context7」未能启动：工具表里没有它的工具（这一家起不来时不投结构化错误）](/faq/openclaw#agent-mcp-unavailable-mcp「context7」未能启动-工具表里没有它的工具-这一家起不来时不投结构化错误)
 - [工具调用 × 1 skills_read 结果未采集](/faq/openclaw#工具调用-×-1-skills-read-结果未采集)
 - [子会话抽屉没有实时消息（只有派发卡片，收尾后才一次性出现）](/faq/openclaw#子会话抽屉没有实时消息-只有派发卡片-收尾后才一次性出现)

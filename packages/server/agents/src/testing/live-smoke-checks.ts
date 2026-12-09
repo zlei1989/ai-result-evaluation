@@ -167,5 +167,5 @@ export const LIVE_SMOKE_COVERAGE: Record<EvalCandidate['agentKind'], string> = {
   // pi 的台账**如实写「没跑过」**：这一格回答的是「这家跑过真机没有」，而不是「这家接完了没有」。
   // 填一句没跑过的墙钟与结论，正是这一格存在的理由（防止把「没验过」读成「验过了」）。
   pi: '未跑（跑法：AIEVAL_LIVE_KIND=pi，供应商与模型按本机配置给；本家尚未在真机上执行过，故不填日期、provider / 模型与墙钟）',
-  oc: '未跑（跑法：AIEVAL_LIVE_KIND=oc，先安装 OpenClaw 2026.11.2 并设 AIEVAL_OPENCLAW_BIN；本家尚未在真机上执行过，故不填日期、provider / 模型与墙钟）',
+  oc: '未跑（跑法：AIEVAL_LIVE_KIND=oc，先安装 OpenClaw >=2026.9.4；AIEVAL_OPENCLAW_BIN 可省，省掉时自动发现受管运行时；本家尚未在真机上执行过，故不填日期、provider / 模型与墙钟）',
 };

@@ -64,7 +64,7 @@
 | DeepSeek Harness | overlay 覆盖 `tool-web`：`search: true`（同时写回 `fetch: true` 与 60s 搜索预算） | overlay 覆盖 `tool-web`：`search: false` |
 | OpenClaw | 从 host 配置 `tools.deny` 移除 `web_search` | 保留 deny |
 
-- **Pi Coding Agent 没有内置 Web Search**（1.3.0 的内置工具只有 `read / bash / powershell / edit / write / grep / find / ls`）：它的开关**置灰**，服务端也拒绝 `webSearch: true`，适配器收到 true 同样抛中文错。要支持只能新增一个真实搜索工具 + 搜索后端，不在本轮。
+- **Pi Coding Agent 没有内置 Web Search**（1.8.0 的内置工具只有 `read / bash / powershell / edit / write / grep / find / ls`）：它的开关**置灰**，服务端也拒绝 `webSearch: true`，适配器收到 true 同样抛中文错。要支持只能新增一个真实搜索工具 + 搜索后端，不在本轮。
 - **老 `run.json` 缺这一格读作关闭**：新快照总是显式写布尔值；旧数据缺席时编排层按 `false` 传给适配器。故旧 cc/Claude 候选重跑时不再默认带 `WebSearch`——这是「默认关闭」的直接后果。
 - **改开关算改了这个候选**：`isSameCandidateTarget` 计入 `webSearch`，保存时与改模型 / 改强度一样先弹作废确认框、重置那一行的结果。
 - 已知边界：dsh 的 `web_search` 会进工具表，但本仓刻意不注入 `DEEPSEEK_API_KEY`（避免误计费）⇒ 执行时仍会报 `WEB_PROVIDER_CREDENTIAL_MISSING`；openclaw 的 managed `web_search` 需要 host 配置 `tools.web.search.provider`，本仓不配。两者都在列头提示的「需要模型供应商支持」范围内。

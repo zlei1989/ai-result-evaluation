@@ -760,3 +760,47 @@ JsonRpcResponseError [-32603] SDK session is already open or opening: session-�
 **相关资料**：
 - [《DeepSeek Harness 接入》](/protocols/dsh)——「已知边界与取舍」里块位次那一行
 - 同一症状的另一层成因：[对话视图里同一段答复出现两次、而第一段那条被顶掉（`roundTrip` 撞号）](/faq/deepseek-harness)
+
+---
+
+## `{"kind":"runtime-context","form":"snapshot","sections":[{"name":"working-directory:current"…` 与 `{"kind":"time-context"…` 两条 `user/message` 落进「原始输出」面板（`0.2.3-alpha.4` 那条预发布线每次运行多两条事件）
+
+**日期**：2026-12-08
+
+**现象**：一致性套件的增量通道隔离当场红，事件条数 13 ≠ 声明的 11；多出来的两条是 `type: 'log'`，`text` 是一整份原始 JSON：
+
+```text
+{"seq":3,"at":"…","type":"log","stream":"stdout","text":"{\"method\":\"session.event\",\"params\":{\"sessionId\":\"session-…\",\"event\":{\"type\":\"user/message\",\"seq\":9,…,\"data\":{\"content\":[{\"type\":\"text\",\"text\":\"<system-reminder>\\nThe following information describes your current session…\"}],\"source\":{\"kind\":\"runtime-context\",\"form\":\"snapshot\",\"sections\":[{\"name\":\"working-directory:current\",…}]},\"role\":\"user\",\"id\":\"…\"},\"surfaceOp\":\"append\"}}}"}
+{"seq":5,…,"text":"{\"method\":\"session.event\",…\"data\":{\"content\":[{\"type\":\"text\",\"text\":\"<system-reminder>\\nTime sampled while preparing turn 1, step 1: …\"}],\"source\":{\"kind\":\"time-context\",\"form\":\"snapshot\",\"sections\":[{\"name\":\"time-context\",…}]},\"role\":\"user\",…}}"}"
+```
+
+真机上表现为「原始输出」面板被两条几十 KB 的系统提示 JSON 刷满。
+
+**根因**：机制层在**厂商新增了两个 `data.source.kind`**。`user/message` 分支此前只认 `skill-catalog`，其余一律走 `unknown(raw)` 兜底（`events.ts` 的显式分流注释写明「其余 `user/message` 原样落到兜底」）——`0.2.3-alpha.4` 起厂商每轮额外注入两条会话上下文（`runtime-context`：工作目录 / 沙箱策略 / 审批策略 / 子智能体身份；`time-context`：时间与时区），`data.role` 虽是 `user`，语义是系统注入，于是双双落进兜底。**这条注入只出现在 `0.2.3-alpha.4` 那条线上**：同一条探针在 `0.2.1-alpha.3` 与 `0.2.2-rc.5` 上都是 11 条（本仓 pin 的 `0.2.2-rc.5` 没有它们）。
+
+**解决方案**：在 `packages/server/agents/src/providers/dsh/protocol.ts` 登记 `DSH_CONTEXT_MESSAGE_KINDS`（那两档 `kind` 的闭集），`events.ts` 的 `user/message` 分支在 `skill-catalog` 判断**之前**显式分流：命中即返回空投影（`{ drafts: [], tokens: null, turns: null, failure: null }`）——识别之后既不投影成用户消息，也不落原始 JSON（与 `session.status` 那条「已识别且有意不投影」同一条口径）。判据：`providers/dsh/conformance.test.ts` 的增量通道隔离（`ask-user` 声明 11 条、实测 11 条；`0.2.3-alpha.4` 与 `0.2.2-rc.5` 两档都过）。变异验证：把新分支删掉，装 `0.2.3-alpha.4` 时同一用例立刻回到 13 ≠ 11。⚠️ 知识库里另有一条同源事实——升到这一族版本时 `expectedEventCounts` 之类「事件条数」判据必须逐条复核，厂商新增任何 `user/message` 都会先撞在这里；分流按 `source.kind` 的**闭集**判，认不到的类型仍走兜底原文。
+
+---
+
+## `expect(awkward.diskDirs).toContain(awkward.ours)` 失败：磁盘目录名是 `--private-var-folders-…--`，我们推的是 `--var-folders-…--`（`0.2.3-alpha.4` 按 realpath 落盘、`0.2.2-rc.5` 按词法 resolve 落盘）
+
+**日期**：2026-12-08
+
+**现象**：会话日志落点那三条真机判据同时红：
+
+```text
+AssertionError: expected [ Array(1) ] to include '--var-folders-zf-5kvwpynj62lfrs4qj5kr…'
+TypeError: actual value must be number or bigint, received "object"
+```
+
+磁盘上厂商写出的目录名：
+
+```text
+--private-var-folders-zf-5kvwpynj62lfrs4qj5krsh540000gp-T-aieval-dsh-log-path-rWcZRT-~5DE5~4F5C~0020~533A~0020~D83D~DE00--
+```
+
+我们按 `resolve(cwd)` 推出的：`--var-folders-zf-…-~5DE5~4F5C~0020~533A~0020~D83D~DE00--`（少一个 `private-`）。
+
+**根因**：机制层是**喂给 `projectKey()` 的 cwd 在两档预发布线之间不同**。转义 / 折叠 / 截断规则一个字都没变（同一台机上两组读数逐字可比）：`0.2.3-alpha.4` 的会话持久化按 **`realpath`** 建目录，`0.2.2-rc.5` 按**词法 `resolve()`** 建目录。macOS 的 `/var/folders/…` 是 `/private/var/folders/…` 的符号链接 ⇒ 两者推出的目录名差一个 `private-` 前缀。后果不只是那条测试红：`countSessionSteps` 定位不到日志 ⇒ 续接播种静默失效（段号从 1 重发、与上一段撞 `mergeKey`），而**只认一种口径就总有一侧全量定位不到**。
+
+**解决方案**：`packages/server/agents/src/providers/dsh/session-log.ts` 的 `countSessionSteps` 改为**两档候选**（`projectKeyCandidatesFor`：`realpathSync` 优先、词法 `resolve` 兜底，去重后依次尝试读文件）。真机判据同步改成**候选集**语义——`session-log-real-path.test.ts` 断言「磁盘那一份 ∈ 我们的候选集」，它比的仍是厂商写出来的字面量，不是我们抄的规则。变异验证：把候选列表收回到只有词法那一档，装 `0.2.3-alpha.4` 时那两条真机用例红；收回到只有 realpath 那一档，装 `0.2.2-rc.5` 时红。

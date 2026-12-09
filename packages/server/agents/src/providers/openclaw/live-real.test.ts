@@ -257,17 +257,20 @@ describe.skipIf(!LIVE)('openclaw 真路径', () => {
     expect(vendor?.skills?.some((skill) => skill.name === 'live-skill')).toBe(true);
   }, 180_000);
 
-  it('⑧ 只读档：exec 被拒，模型看到拒绝原因后仍能收尾', async () => {
-    script = (_request, turn) => turn === 1
-      ? execTool('echo SHOULD_NOT_RUN > read-only-ran.txt')
-      : { kind: 'text', text: '写入被拒了' };
+  it('⑧ 只读档：exec 不在出站工具表，模型按记忆调用也不落盘', async () => {
+    // 两代 OpenClaw 对「调用未暴露的工具」处置不同：2026.11.2 会回一条拒绝结果，
+    // 2026.9.4 直接丢弃这次调用（不产生第二轮）。判据放在共同事实上——工具表里没有 exec、
+    // 工作区没有写出文件；不把某代厂商的拒绝文案写成契约。
+    script = () => execTool('echo SHOULD_NOT_RUN > read-only-ran.txt');
     const runResult = await run({ id: 'read-only', prompt: '试着写文件', permission: 'read-only' });
     expect(runResult.result.ok, runResult.result.error?.message).toBe(true);
-    expect(runResult.result.finalText).toBe('写入被拒了');
     expect(() => readFileSync(join(runResult.cwd, 'read-only-ran.txt'), 'utf8')).toThrow();
-    // 只读档把 exec 从工具表里拿掉：模型仍可能按记忆调用， Gateway 回 `tool exec not found`；
-    // 关键是工作区里没有写出文件，不是错误文案必须是 `denied`。
-    expect(JSON.stringify(runResult.seen[1]?.body).toLowerCase()).toMatch(/denied|not found|not permitted|不允许|拒绝/);
+    const outbound = runResult.seen[0]?.body as Record<string, unknown> | undefined;
+    const tools = Array.isArray(outbound?.['tools'])
+      ? (outbound['tools'] as Array<{ name?: string }>).map((tool) => tool.name)
+      : [];
+    expect(tools.length).toBeGreaterThan(0);
+    expect(tools).not.toContain('exec');
   }, 180_000);
 
   it('⑫ MCP 工具没被调用也要进有效工具表（不拿调用历史冒充）', async () => {
@@ -318,18 +321,31 @@ describe.skipIf(!LIVE)('openclaw 真路径', () => {
     expect(tools.some((name) => name.startsWith('mcp__playwright__'))).toBe(true);
   }, 300_000);
 
-  it('⑭ skills_read：一条调用、参数与结果都齐，且按 callId 配对', async () => {
+  it('⑭ skills_read：一条调用、参数与结果都齐，且按 callId 配对', async (context) => {
     const skillRoot = join(root, 'skill-read-source');
     mkdirSync(skillRoot, { recursive: true });
     writeFileSync(join(skillRoot, 'SKILL.md'), '---\nname: live-skill\ndescription: live probe skill\n---\n\nLIVE SKILL BODY\n');
-    script = (_request, turn) => turn === 1
-      ? { kind: 'tool', name: 'skills_read', arguments: { name: 'live-skill' }, callId: 'call_skill' }
-      : { kind: 'text', text: '技能读完了' };
+    let toolAvailable = false;
+    script = (request, turn) => {
+      const tools = Array.isArray(request.body['tools'])
+        ? (request.body['tools'] as Array<{ name?: string }>)
+        : [];
+      toolAvailable = tools.some((tool) => tool.name === 'skills_read');
+      // 旧版 OpenClaw 的工具表没有 skills_read（2026.9.4 未提供）；不要朝不存在的工具发调用，
+      // 否则厂商会把这次调用静默丢弃，用例表现成「调用数为 0」而不是「这代没有这件工具」。
+      if (!toolAvailable) return { kind: 'text', text: '本机没有 skills_read' };
+      return turn === 1
+        ? { kind: 'tool', name: 'skills_read', arguments: { name: 'live-skill' }, callId: 'call_skill' }
+        : { kind: 'text', text: '技能读完了' };
+    };
     const runResult = await run({
       id: 'skills-read',
       prompt: '读一下技能',
       skills: [{ name: 'live-skill', sourceDir: skillRoot }],
     });
+    if (!toolAvailable) {
+      context.skip('本机 OpenClaw 的工具表没有 skills_read（该工具由更新版本提供）');
+    }
     expect(runResult.result.ok, runResult.result.error?.message).toBe(true);
     const messages = runResult.messages as Array<{ role: string; roundTrip: number; blocks: Array<Record<string, unknown>> }>;
     const calls = messages.flatMap((m) => m.blocks).filter((b) => b.type === 'tool-call' && b.name === 'skills_read');
@@ -443,12 +459,14 @@ rl.on('line', (line) => {
       ? { kind: 'slow', text: '第一段', delayMs: 4_000 }
       : { kind: 'text', text: '收到补充' };
     const runResult = await run({ id: 'inject', prompt: '先回一段', inject });
-    // 补充句由 followup 队列在首轮收场后另起一轮；等它真的到模型请求，最多 10 s
-    const deadline = Date.now() + 10_000;
-    while (Date.now() < deadline && !runResult.seen.some((entry) => JSON.stringify(entry.body).includes('补充一句'))) {
+    // 补充句由 followup 队列在首轮收场后另起一轮；等它真的到模型请求，最多 15 s。
+    // 读 `gateway.seen` 而不是 run 返回的快照：`run()` 在首轮收场时就返回了，快照拿不到
+    // 之后才发生的 followup 请求；两代厂商的收场与排队时序不同，不能赌它恰好落在快照之前。
+    const deadline = Date.now() + 15_000;
+    while (Date.now() < deadline && !gateway!.seen.some((entry) => JSON.stringify(entry.body).includes('补充一句'))) {
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
     expect(delivered).toContain('inject-1');
-    expect(runResult.seen.some((entry) => JSON.stringify(entry.body).includes('补充一句'))).toBe(true);
+    expect(gateway!.seen.some((entry) => JSON.stringify(entry.body).includes('补充一句'))).toBe(true);
   }, 180_000);
 });

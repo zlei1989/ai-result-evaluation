@@ -28,7 +28,7 @@ AI 生成代码评测平台的知识库：面向人与 AI 的唯一知识真源�
 - [Claude Code FAQ](/faq/claude-code) —— `@anthropic-ai/claude-agent-sdk`
 - [DeepSeek Harness FAQ](/faq/deepseek-harness) —— `@deepseek-ai/dsh-sdk-client`
 - [Pi Coding Agent FAQ](/faq/pi) —— `@earendil-works/pi-coding-agent`
-- [OpenClaw FAQ](/faq/openclaw) —— 宿主 `openclaw@2026.11.2` Gateway（RPC v4）
+- [OpenClaw FAQ](/faq/openclaw) —— 宿主 `openclaw >=2026.9.4` Gateway（RPC v4）
 
 ## 规约守卫
 

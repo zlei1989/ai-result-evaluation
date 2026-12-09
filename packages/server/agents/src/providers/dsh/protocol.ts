@@ -111,6 +111,16 @@ export const DSH_USER_MESSAGE_TYPE = 'user/message';
  * 上一条消息里「技能目录」那一类的 `data.source.kind`（真机逐字）
  */
 export const DSH_SKILL_CATALOG_KIND = 'skill-catalog';
+/**
+ * 会话上下文注入那一类 `data.source.kind`（真机逐字）：
+ *   · `runtime-context`：工作目录 / 沙箱策略 / 审批策略 / 子智能体身份，`form: 'snapshot'`；
+ *   · `time-context`：本次运行的时间与浏览器时区，`form: 'snapshot'`。
+ *
+ * 它们是**厂商每轮注入给模型的上下文**，不是用户输入（`data.role` 虽是 `user`，但语义是系统注入），
+ * 也不是「未识别负载」——不显式分流就会走 `unknown(raw)` 兜底，把两条几十 KB 的原始 JSON
+ * 刷进「原始输出」面板（正是技能目录那一条当初要显式分流的同一个病）。
+ */
+export const DSH_CONTEXT_MESSAGE_KINDS: ReadonlySet<string> = new Set(['runtime-context', 'time-context']);
 
 /**
  * `session.status`（`running` / `idle`）的通知方法名。

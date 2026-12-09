@@ -33,7 +33,7 @@ pnpm --filter @aieval/agents lint        # 本包 eslint
 运行侧的前置条件（缺了会在 `run()` 里折成 `AGENT_FAILED` / `AGENT_LOAD_FAILED`，而不是在装包时报错）：
 
 - 对应厂商包必须在 `node_modules` 里且导出面与适配器期望一致（四家 SDK 都在本包 `dependencies` 里；OpenClaw 不在此列，见下一条）；
-- 对应 CLI 必须可用：`claude` / `dsh` 走 `PATH`；**codex 不用 `PATH`**——适配器解析厂商包自带的可执行文件（`providers/codex/appserver/binary.ts`）并 spawn `codex app-server`；**OpenClaw 也不走仓内依赖**——适配器从 `AIEVAL_OPENCLAW_BIN` 或 `PATH` 解析宿主 `openclaw@2026.11.2`，校验版本与 Node 后 spawn `openclaw gateway`，Gateway host 按环境键复用。本包不代装、不代为登录；
+- 对应 CLI 必须可用：`claude` / `dsh` 走 `PATH`；**codex 不用 `PATH`**——适配器解析厂商包自带的可执行文件（`providers/codex/appserver/binary.ts`）并 spawn `codex app-server`；**OpenClaw 也不走仓内依赖**——适配器按 `AIEVAL_OPENCLAW_BIN` → `~/.openclaw/runtime/openclaw-*` 发现 → `PATH` 解析宿主 `openclaw >=2026.9.4`，校验版本与 Node 后 spawn `openclaw gateway`，Gateway host 按环境键复用。本包不代装、不代为登录；
 - 一行一份 `cwd` + `configHome`：适配器只负责把凭据交给厂商运行时——**子进程型**走**替换型子进程环境**（宿主 `process.env` 一个字节也不动）、**in-process 型**（pi）只走内存（内存凭据存储 + 每 run 一个 providerId）；两者都不碰宿主的 `~/.claude` / `~/.codex`。
 
 ### 最小用法

@@ -1,6 +1,6 @@
 # OpenClaw 适配 FAQ
 
-OpenClaw（宿主 `openclaw@2026.11.2` Gateway，wire v4）在**真实运行环境**里踩过的坑。每条四格：现象做小标题、日期、根因、解决方案；有外部资料就补第五格。
+OpenClaw（宿主 `openclaw >=2026.9.4` Gateway，wire v4）在**真实运行环境**里踩过的坑。每条四格：现象做小标题、日期、根因、解决方案；有外部资料就补第五格。
 
 规矩：现象用**日志/界面里的原文**做标题（改写过的描述搜不到）；只写已证实的根因；同一现象只留一条最新的，与事实冲突时改旧条目不新开。
 
@@ -10,9 +10,9 @@ OpenClaw（宿主 `openclaw@2026.11.2` Gateway，wire v4）在**真实运行环�
 
 **日期**：2026-11-09
 
-**根因**：OpenClaw 按「宿主外部 CLI」接入，不随仓内依赖安装；`AIEVAL_OPENCLAW_BIN` 未设时适配器从 `PATH` 找 `openclaw`，找不到就抛 `AgentLoadError`（`AGENT_LOAD_FAILED`）。文案里同时校验 Node：OpenClaw 要求 `>=24.16 <25` 或 `>=26.1`，宿主 Node 太老时走同码的 `node-version` 语义。
+**根因**：OpenClaw 按「宿主外部 CLI」接入，不随仓内依赖安装；`AIEVAL_OPENCLAW_BIN` 未设时适配器先扫 `~/.openclaw/runtime/openclaw-*`，再退回 `PATH` 找 `openclaw`，找不到就抛 `AgentLoadError`（`AGENT_LOAD_FAILED`）。文案里同时校验 Node：OpenClaw 要求 `>=24.16 <25` 或 `>=26.1`，宿主 Node 太老时走同码的 `node-version` 语义。
 
-**解决方案**：安装 `openclaw@2026.11.2`（`curl -fsSL https://openclaw.ai/install.sh | bash`），或设 `AIEVAL_OPENCLAW_BIN` 指向该版本可执行文件；升级宿主 Node 到满足下限的版本。重装包不会让 Node 太老那一格变好。
+**解决方案**：安装 `openclaw >=2026.9.4`（`curl -fsSL https://openclaw.ai/install.sh | bash`），或设 `AIEVAL_OPENCLAW_BIN` 指向可执行文件；受管安装会从 `~/.openclaw/runtime/openclaw-*` 自动发现，不必再手写包装脚本。升级宿主 Node 到满足下限的版本。重装包不会让 Node 太老那一格变好。
 
 ## exec denied: host=gateway security=deny
 
@@ -56,30 +56,23 @@ OpenClaw（宿主 `openclaw@2026.11.2` Gateway，wire v4）在**真实运行环�
 
 **解决方案**：`providers/openclaw/index.ts` 的 `sessions.create` 对这句做有界重试（250 ms 间隔，30 s 预算）；`gateway-host.ts` 另用 `sessions.list` 等到会话存储可用。真路径判据是 `live-real.test.ts` 的子任务用例（新 host 上 `sessions_spawn` 必须先建出会话）。
 
-## AGENT_LOAD_FAILED：OpenClaw 版本不受支持：本适配器验过的是 2026.11.2，本机是 2026.7.1
+## Error: Cannot find module '/Users/zhanglei1120/.openclaw/runtime/openclaw-2026.11.2/node_modules/openclaw/openclaw.mjs'
+
+**日期**：2026-11-30
+
+**根因**：本仓 `apps/web-next/.env.local` 把 `AIEVAL_OPENCLAW_BIN` 钉在 `~/.openclaw/bin/openclaw-2026.11.2`——那是为 **npm prefix** 布局写的包装脚本，`exec node ~/.openclaw/runtime/openclaw-2026.11.2/node_modules/openclaw/openclaw.mjs`。本机受管安装已换成 `~/.openclaw/runtime/openclaw-2026.9.4`（**自解包**布局，入口直接在 `<root>/openclaw.mjs`），旧 `2026.11.2` 树被删掉；包装脚本里的目标不存在，Node 在 `Module._resolveFilename` 抛 `MODULE_NOT_FOUND`、退出码 1。适配器把这句 stderr 包进 `openclaw --version 失败（退出码 1）`，末尾仍写着「请确认安装的是 OpenClaw 2026.11.2」——两处叠加：① 版本闸当时是**精确等于 2026.11.2**，不会接受本机已装的 2026.9.4；② 解析面只有 `AIEVAL_OPENCLAW_BIN` 与 `PATH`，不会去 `~/.openclaw/runtime` 找受管安装。即便包装脚本本身有效，它靠 `$HOME` 定位运行时，而 Gateway 子进程的 `HOME` 被换成 host 目录，照样起不来。
+
+**解决方案**：`providers/openclaw/binary.ts` 把版本闸改成**下限** `2026.9.4`（wire 仍在握手时校验 v4），解析顺序改成 `AIEVAL_OPENCLAW_BIN` → `~/.openclaw/runtime/openclaw-*` 发现 → `PATH`；发现同时认自解包与 npm prefix 两种入口，命中后用 `process.execPath + 入口绝对路径` 起进程，不再经过依赖 `$HOME` 的包装脚本。每个候选都用临时 `HOME` 跑一次 `--version`（模拟 host 子进程的清洗环境），失效的显式路径只记 WARN、继续找，不再把整家锁死；`gateway-host.ts` 把 `binary.args` 拼在 `gateway run` 前面。判据：`binary.test.ts` 的「AIEVAL_OPENCLAW_BIN 指向已失效的旧包装脚本时，继续找受管运行时」与两种布局的发现用例；真路径 `AIEVAL_OPENCLAW_LIVE=1 AIEVAL_OPENCLAW_BIN=$HOME/.openclaw/bin/openclaw-2026.11.2 pnpm vitest run packages/server/agents/src/providers/openclaw/live-real.test.ts -t '① 文本'` 以 `source: 'runtime'`、`version: '2026.9.4'` 通过。清理 `.env.local` 里那一行可让 WARN 消失，但留着也不会挡路。
+
+**相关资料**：[OpenClaw Gateway protocol versioning](https://docs.openclaw.ai/gateway/protocol/versioning)
+
+## AGENT_LOAD_FAILED：OpenClaw 版本低于适配器下限 2026.9.4（本机 2026.7.1）
 
 **日期**：2026-11-09
 
-**根因**：本机 `openclaw` 来自「智启九章」的受管安装（`~/.openclaw/bin/openclaw` 固定指向 `~/.openclaw/runtime/openclaw-2026.7.1`），而适配器只接受验过的 `2026.11.2`。`AIEVAL_OPENCLAW_BIN` 未设时适配器按 `PATH` 先命中这个受管 wrapper，于是版本门直接拒绝；不是 Gateway 协议或凭据问题。
+**根因**：本机 `openclaw` 来自「智启九章」的受管安装（`~/.openclaw/bin/openclaw` 指向 `~/.openclaw/runtime/openclaw-2026.7.1`）。适配器现在的版本闸是**下限** `2026.9.4`；`2026.7.1` 低于下限，版本门直接拒绝。`AIEVAL_OPENCLAW_BIN` 未设时受管运行时发现会先看到 `2026.7.1`，但低于下限；`PATH` 上的包装脚本同样低于下限，整家仍不可用；不是 Gateway 协议或凭据问题。
 
-**解决方案**：并行安装 2026.11.2，不动受管的 2026.7.1：
-
-```bash
-npm install --prefix ~/.openclaw/runtime/openclaw-2026.11.2 \
-  --omit=dev --ignore-scripts --no-audit --no-fund \
-  --registry=https://registry.npmmirror.com openclaw@2026.11.2
-npm rebuild --prefix ~/.openclaw/runtime/openclaw-2026.11.2
-```
-
-然后建一个用系统 Node 24.19 的 wrapper（不要用 `$HOME`——host 子进程的 `HOME` 是 host 目录）：
-
-```bash
-#!/bin/sh
-exec /Users/zhanglei1120/.nvm/versions/node/v24.19.0/bin/node \
-  /Users/zhanglei1120/.openclaw/runtime/openclaw-2026.11.2/node_modules/openclaw/openclaw.mjs "$@"
-```
-
-设 `AIEVAL_OPENCLAW_BIN=/Users/zhanglei1120/.openclaw/bin/openclaw-2026.11.2`；本仓 `apps/web-next/.env.local` 已指向它，重启 `pnpm dev` 生效。**不要**覆盖 `~/.openclaw/bin/openclaw`：那是智启九章管理的入口，换掉会影响它的 2026.7.1 运行时。判据：`openclaw-2026.11.2 --version` 输出 `OpenClaw 2026.11.2`，且 `live-real.test.ts` 文本用例通过。
+**解决方案**：升级到 `openclaw >=2026.9.4`。受管安装把运行时放在 `~/.openclaw/runtime/openclaw-<version>`，适配器会自动发现（自解包与 npm prefix 两种布局都认），不需要再手写包装脚本，也不需要设 `AIEVAL_OPENCLAW_BIN`。判据：`binary.test.ts` 的版本下限用例；真机上 `openclaw --version` 输出 `>=2026.9.4` 且 `live-real.test.ts` 文本用例通过。
 
 ## AGENT_MCP_UNAVAILABLE：MCP「context7」未能启动：工具表里没有它的工具（这一家起不来时不投结构化错误）
 

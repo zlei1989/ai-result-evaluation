@@ -14,7 +14,7 @@
  *   · **任何一步失败都返回 `null`**（文件不在 / 解不开 / 没有 step/start）⇒ 调用方按「不播种」处置，
  *     退回「从 1 起」。依赖厂商的日志布局是刻意的取舍，但**不允许**因此引入新的失败面。
  */
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import * as zlib from 'node:zlib';
 
@@ -29,6 +29,24 @@ const zstdDecompressSync: ((buffer: Buffer) => Buffer) | undefined = (
 
 /** zstd 帧魔数（每个 append 批一帧，首尾相接） */
 const ZSTD_MAGIC = [0x28, 0xb5, 0x2f, 0xfd] as const;
+
+/**
+ * cwd 推出的**候选** projectKey（`realpath` 优先，词法 `resolve` 兜底，去重）。
+ *
+ * 两种都留的理由见 `countSessionSteps`：厂商的落盘口径在不同版本之间换过 realpath 的有无，
+ * 而升级不该让已存在的会话日志定位不到（播种失效本身不致命，但会白白退化成「从 1 起」）。
+ */
+function projectKeyCandidatesFor(cwd: string): string[] {
+  const lexical = resolve(cwd);
+  const keys: string[] = [];
+  try {
+    keys.push(dshProjectKeyOf(realpathSync(lexical)));
+  } catch {
+    // 路径不在本机（或已删）：realpath 不可得，只剩词法那一档
+  }
+  keys.push(dshProjectKeyOf(lexical));
+  return [...new Set(keys)];
+}
 
 /** 厂商会话日志的相对路径（`configHome` 之下） */
 export const DSH_SESSION_LOG_RELATIVE_DIR = 'sessions';
@@ -182,14 +200,23 @@ function decodeFrames(buffer: Buffer): string {
  */
 export function countSessionSteps(input: { configHome: string; cwd: string; sessionId: string }): number | null {
   try {
-    const file = join(
-      input.configHome,
-      DSH_SESSION_LOG_RELATIVE_DIR,
-      dshProjectKeyOf(resolve(input.cwd)),
-      dshSessionSegmentOf(input.sessionId),
-      DSH_SESSION_LOG_FILE,
-    );
-    const text = decodeFrames(readFileSync(file));
+    /**
+     * cwd 的两种规范化**都要试**：厂商早期版本按词法 `resolve()` 落盘，当前版本按 `realpath`
+     * 落盘（macOS 上 `/var/…` 是 `/private/var/…` 的符号链接 ⇒ 两者推出的目录名差一个前缀）。
+     * 真机读数：同一台机上旧会话的目录是 `--var-folders-…--`、新会话是 `--private-var-folders-…--`。
+     * 只认一种就是「升级后旧会话一律定位不到」或「新会话一律定位不到」——两档都只差这一次尝试。
+     */
+    const candidates = projectKeyCandidatesFor(input.cwd);
+    const segment = dshSessionSegmentOf(input.sessionId);
+    const text = candidates
+      .map((projectKey) => {
+        try {
+          return decodeFrames(readFileSync(join(input.configHome, DSH_SESSION_LOG_RELATIVE_DIR, projectKey, segment, DSH_SESSION_LOG_FILE)));
+        } catch {
+          return '';
+        }
+      })
+      .find((decoded) => decoded !== '') ?? '';
     if (text === '') return null;
     let count = 0;
     for (const line of text.split('\n')) {

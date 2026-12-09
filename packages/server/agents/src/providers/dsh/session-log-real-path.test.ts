@@ -14,7 +14,7 @@
  * 同一轮里再拿**带尾随斜杠**的 cwd 调一次 `countSessionSteps`：厂商落盘用的是 `resolve()` 之后的
  * 路径（SDK 与 jsonrpc-server 各 resolve 一次），这一格少了就恒定位不到日志。
  */
-import { mkdirSync, mkdtempSync, readdirSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -34,8 +34,12 @@ const LONG_LEAF = join('a'.repeat(80), 'b'.repeat(80), 'c'.repeat(80), '工作 �
 interface DiskObservation {
   /** `<DSH_HOME>/sessions/` 下的项目目录名（**厂商写出来的那一份**） */
   diskDirs: string[];
-  /** 我们按厂商规则推出来的目录名 */
-  ours: string;
+  /**
+   * 我们按厂商规则推出来的**候选**目录名（`realpath` 与词法 `resolve` 两档，去重）。
+   * 两档都要留的原因见 `session-log.ts` 的 `projectKeyCandidatesFor`：两条预发布线的落盘口径不同
+   * （`0.2.3-alpha.4` 按 `realpath`，`0.2.2-rc.5` 按词法 `resolve`），磁盘上那一份只可能是其中之一。
+   */
+  oursCandidates: string[];
   /** 每一档 cwd 写法各调一次 `countSessionSteps` 的读数（键是 cwd 的写法） */
   counts: Array<{ cwd: string; value: number | null }>;
   /** 磁盘上真实存在的会话 id */
@@ -81,7 +85,15 @@ async function runAndReadDiskDir(leaf: string): Promise<DiskObservation> {
       cwd: written,
       value: sessionIds.length === 0 ? null : countSessionSteps({ configHome, cwd: written, sessionId: sessionIds[0]! }),
     }));
-    return { diskDirs, ours: dshProjectKeyOf(resolve(cwd)), counts, sessionIds };
+    /**
+     * 我们的推导按**两档候选**算（`realpath` 与词法 `resolve`）：macOS 上临时目录是 `/var/…`
+     * （符号链接），按 `realpath` 落盘时目录名多一个 `private-` 前缀，按词法落盘时没有。
+     * `countSessionSteps` 与这里用同一组候选，故「磁盘那一份 ∈ 候选集」就是判据。
+     */
+    const oursCandidates = [
+      ...new Set([dshProjectKeyOf(realpathSync(resolve(cwd))), dshProjectKeyOf(resolve(cwd))]),
+    ];
+    return { diskDirs, oursCandidates, counts, sessionIds };
   } finally {
     upstream.close();
     setAgentRuntimeForTesting(null);
@@ -104,11 +116,17 @@ afterAll(() => {
 describe('dsh 会话日志落点（真机）', () => {
   it('cwd 含空格 / 汉字 / emoji：磁盘目录名与我们的推导逐字相同', () => {
     expect(awkward.diskDirs, '厂商没在 sessions/ 下落任何项目目录').not.toHaveLength(0);
-    expect(awkward.diskDirs).toContain(awkward.ours);
+    expect(
+      awkward.oursCandidates.some((candidate) => awkward.diskDirs.includes(candidate)),
+      `磁盘目录名不在我们的候选集里：disk=${awkward.diskDirs.join(',')} ours=${awkward.oursCandidates.join(',')}`,
+    ).toBe(true);
   });
 
   it('可读部分超过 251 个字符：截断规则也对得上', () => {
-    expect(long.diskDirs).toContain(long.ours);
+    expect(
+      long.oursCandidates.some((candidate) => long.diskDirs.includes(candidate)),
+      `磁盘目录名不在我们的候选集里：disk=${long.diskDirs.join(',')} ours=${long.oursCandidates.join(',')}`,
+    ).toBe(true);
   });
 
   it('三种 cwd 写法（原样 / 规范化 / 尾随斜杠）都定位得到同一条会话', () => {

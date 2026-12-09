@@ -13,8 +13,9 @@
  *   · `read-only`：只留读面 + 目标；写、执行、派发、ask_user、外部副作用全拒（`web_search` 永远拒）。
  *
  * **工具面必须逐件裁决**：OpenClaw 默认 58 件工具（含 browser / message / automations / secrets /
- * memory / media），远多于另外四家。`toolDeny` 是显式名单，`index.test.ts` 会用「出站工具表 ==
- * 预期集合」把新增/减少一件都变成红，逼迫下一个人重新裁决，而不是静默多给能力。
+ * memory / media），远多于另外四家。`toolDeny` 是显式名单；`permission.test.ts` 钉住两档的参考集合，
+ * 新增工具时先裁决、再改集合。参考集合不是「厂商一定会给」的承诺：同一档位在不同 OpenClaw 版本上
+ * 的实际工具表可能少几件（例如 `skills_read`），真正收窄能力的是 `toolDeny`。
  */
 import type { AgentPermission } from '../../types';
 

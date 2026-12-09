@@ -68,6 +68,15 @@ export interface PiGatewayOptions {
   hang?: PiGatewayHang;
   /** 直接回这个 HTTP 状态码（不给流）：传输层失败的输入，与「流里报错」是两条不同的失败通道 */
   status?: number;
+  /**
+   * 按**请求序号**延迟回帧（毫秒，越界取最后一项）。模拟真模型的响应时延。
+   *
+   * 为什么需要它：子智能体场景里子会话的会话初始化（jiti 装载 + 工具表构建，真机量到 140 ms 量级）
+   * 比假网关的瞬时响应更慢 ⇒ 不延迟时子会话在 wire 订阅建立之前就跑完了，子任务正文只能退回
+   * 转写补录通道，`wire` 那两条守卫会随机红。真模型每条往返是秒级，wire 必然抢在产流之前；
+   * 夹具里的这条延迟就是把那一格还原回来（只给需要 wire 抢跑的剧本用，缺省 0 不影响别的用例）。
+   */
+  delayBeforeFramesByRequestMs?: readonly number[];
 }
 
 export function startPiScriptedGateway(
@@ -75,6 +84,7 @@ export function startPiScriptedGateway(
   options: PiGatewayOptions = {},
 ): Promise<PiScriptedGateway> {
   const hang = options.hang ?? 'none';
+  const delayByRequest = options.delayBeforeFramesByRequestMs ?? [];
   const requests: CapturedPiRequest[] = [];
   let noteFirstRequest: () => void = () => {};
   const firstRequest = new Promise<void>((resolve) => {
@@ -88,21 +98,26 @@ export function startPiScriptedGateway(
       const index = requests.length;
       requests.push({ url: req.url ?? '', body: raw === '' ? {} : (JSON.parse(raw) as Record<string, unknown>) });
       noteFirstRequest();
+      const delayMs = delayByRequest[Math.min(index, delayByRequest.length - 1)] ?? 0;
+      if (delayMs > 0) setTimeout(() => respond(), delayMs);
+      else respond();
+      function respond(): void {
       // 挂起档与状态码都在解析完请求之后生效：请求侧事实照样记下来
-      if (options.status !== undefined) {
-        res.writeHead(options.status, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ type: 'error', error: { type: 'api_error', message: 'conformance probe' } }));
-        return;
+        if (options.status !== undefined) {
+          res.writeHead(options.status, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ type: 'error', error: { type: 'api_error', message: 'conformance probe' } }));
+          return;
+        }
+        if (hang === 'no-headers') return;
+        const frames = script[Math.min(index, script.length - 1)] ?? [];
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        if (hang === 'mid-stream') {
+          res.write(frames[0] ?? '');
+          return;
+        }
+        for (const frame of frames) res.write(frame);
+        res.end();
       }
-      if (hang === 'no-headers') return;
-      const frames = script[Math.min(index, script.length - 1)] ?? [];
-      res.writeHead(200, { 'content-type': 'text/event-stream' });
-      if (hang === 'mid-stream') {
-        res.write(frames[0] ?? '');
-        return;
-      }
-      for (const frame of frames) res.write(frame);
-      res.end();
     });
   });
   server.unref();
@@ -310,6 +325,11 @@ export interface PiConformanceOptions {
    * 提问工具只装在全权限档，故只读档 + 这一格非空 = 工具面里没有它（这条也是判据）。
    */
   onAskUser?: AgentRunInput['onAskUser'];
+  /**
+   * 按请求序号延迟回帧（毫秒）：只有需要 wire 抢在子会话产流之前接管的剧本才给。
+   * 见 `PiGatewayOptions.delayBeforeFramesByRequestMs`。
+   */
+  delayBeforeFramesByRequestMs?: readonly number[];
 }
 
 /**
@@ -324,6 +344,9 @@ export async function runPiConformanceCandidate(options: PiConformanceOptions): 
   const gateway = await startPiScriptedGateway(options.script, {
     ...(options.hang === undefined ? {} : { hang: options.hang }),
     ...(options.status === undefined ? {} : { status: options.status }),
+    ...(options.delayBeforeFramesByRequestMs === undefined
+      ? {}
+      : { delayBeforeFramesByRequestMs: options.delayBeforeFramesByRequestMs }),
   });
   const messages: AgentMessage[] = [];
   const subagents: SubagentRecord[] = [];

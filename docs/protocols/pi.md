@@ -91,7 +91,7 @@ pi 结构上没有「向用户提问」这件工具，而模型能调的每一�
 
 | 边界 | 性质 | 处置与判据 |
 |---|---|---|
-| **没有内置 Web Search 工具**（1.3.0 的 `ToolName` 只有 `read / bash / powershell / edit / write / grep / find / ls`；`pi-ai` 也只能发 function 工具、没有 hosted 搜索通道） | 厂商结构缺口 | 候选级开关对该家**置灰**；API 拒绝 `webSearch: true`；适配器收到 true 抛中文错。要支持只能新增一个宿主侧搜索工具 + 搜索后端，不在本轮 |
+| **没有内置 Web Search 工具**（1.8.0 的 `ToolName` 只有 `read / bash / powershell / edit / write / grep / find / ls`；`pi-ai` 也只能发 function 工具、没有 hosted 搜索通道） | 厂商结构缺口 | 候选级开关对该家**置灰**；API 拒绝 `webSearch: true`；适配器收到 true 抛中文错。要支持只能新增一个宿主侧搜索工具 + 搜索后端，不在本轮 |
 | 结构化输出走**工具通道** ⇒ 候选的工具表比另三家多一件（`submit_result`） | 跨家可比性的已知解释变量 | 登记而不隐藏：另三家走各自的原生字段（cc 的 `outputFormat`、codex 的 `turn/start.outputSchema`）与填充层，pi 多一次工具声明；不启用 `codemode` / `tool_search` 是同一条「少一个与题目无关的解释变量」的口径 |
 | 模型**可以不调用** `submit_result`（`ToolChoice` 只有 `auto / none`，pi 没有强制工具选择） | 通道的条件性 | 那一轮的最终答复来自正文，`applied.structuredOutput` 记 `false`——这一格记的是**方法**（形状由谁保证），不是结果；修正轮是唯一的兜底（骨架对所有给了 schema 的家统一跑） |
 | 越界参数会被反复重交，而**厂商那两个环都没有轮数上限** | 厂商侧缺口 + 本层收口 | 厂商在参数**校验失败**时返回的是不带 `terminate` 的错误结果（校验在 `terminate` 之前，`pi-agent-core` 的 `executeToolCalls*` 里 `preparation.kind === 'immediate'` 之后照样 `emit(tool_execution_end)`）⇒ 模型每交一次就换来一条错误、再交一次。真机读数（脚本式上游，永久回同一段越界调用）：**15 秒 1337 次出站请求**，不挂看门狗直接 OOM。本层因此自己收口：投影层数 `submit_result` 的 `isError` 次数，超过 `PI_STRUCTURED_REJECTION_BUDGET = 3` 交出一条点名 `failure`，**并在同一个判据上 `session.abort()`**——只交 `failure` 停不下厂商的 agent loop（骨架记下它、循环照跑）。中止那一轮由本层发起，故记 `selfAborted`：厂商把它报成 `stopReason: 'error'` + `This operation was aborted`，不记这一笔的话那条失败会盖掉点名原因 |

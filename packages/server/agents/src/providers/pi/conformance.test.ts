@@ -250,6 +250,13 @@ const SCENARIOS = {
       anthropicText('子任务完成。'),
       anthropicText('派发完了。'),
     ],
+    /**
+     * 第二段（子会话那一轮）延迟回帧：子会话的会话初始化比假网关的瞬时响应更慢，
+     * 不延迟时它会在 wire 订阅建立之前就跑完，子任务正文只能退回转写补录通道。
+     * 真模型的每条往返是秒级，这条延迟把「wire 抢在产流之前」那一格还原回来
+     * （见 `PiGatewayOptions.delayBeforeFramesByRequestMs`）。
+     */
+    delayBeforeFramesByRequestMs: [0, 300, 0],
   }),
   /**
    * 提问应答：模型调**我们注册的那件宿主工具**，答复经端口回到工具结果里。

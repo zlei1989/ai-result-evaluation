@@ -128,6 +128,7 @@ import {
 import {
   DSH_ASSISTANT_ATTEMPT_TYPE,
   DSH_ASSISTANT_MESSAGE_TYPE,
+  DSH_CONTEXT_MESSAGE_KINDS,
   DSH_JOB_SETTLED_TYPE,
   DSH_LLM_RETRY_TYPE,
   DSH_QUIET_EVENT_TYPES,
@@ -615,6 +616,14 @@ export function projectDshNotification(
      *     （工具表那一格一起带上，见上面的理由）。
      */
     const source = asRecord(data?.['source']);
+    /**
+     * **会话上下文注入**（`runtime-context` / `time-context`）：识别之后**不投影也不落日志**。
+     * 它们每轮的形状见协议层的 `DSH_CONTEXT_MESSAGE_KINDS`；落到未识别兜底会把整份原始 JSON
+     * 刷进「原始输出」面板（与 `session.status` 同一条「已识别且有意不投影」的口径）。
+     */
+    if (typeof source?.['kind'] === 'string' && DSH_CONTEXT_MESSAGE_KINDS.has(source['kind'])) {
+      return { drafts: [], tokens: null, turns: null, failure: null };
+    }
     if (source?.['kind'] !== DSH_SKILL_CATALOG_KIND) return unknown(raw);
     /**
      * ⚠️ **只认主会话的目录**：子会话也会收到它自己的 `<available_skills>`（同一条通知流的另一条

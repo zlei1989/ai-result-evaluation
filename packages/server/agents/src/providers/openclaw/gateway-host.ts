@@ -189,6 +189,7 @@ async function startHost(env: OpenClawEnvironment, key: string, hostDir: string)
   const child: ChildProcess = spawn(
     binary.command,
     [
+      ...(binary.args ?? []),
       'gateway', 'run',
       '--port', String(port),
       '--bind', 'loopback',
@@ -317,7 +318,14 @@ async function startHost(env: OpenClawEnvironment, key: string, hostDir: string)
       );
     }
     attachHostChild(host, child);
-    logger.info('OpenClaw Gateway 就绪', { key, port, version: hello.version });
+    logger.info('OpenClaw Gateway 就绪', {
+      key,
+      port,
+      version: hello.version,
+      cliVersion: binary.version,
+      source: binary.source,
+      installRoot: binary.installRoot,
+    });
     return host;
   } catch (error) {
     const detail = tailOf(stderrLines);
